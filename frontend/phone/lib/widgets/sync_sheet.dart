@@ -210,10 +210,6 @@ class _SyncSheetState extends State<_SyncSheet> {
                   const SizedBox(height: 8),
                   Text(progress, style: const TextStyle(color: AppColors.textSecondary)),
                 ],
-                if (backend.finishingIn case final seconds?) ...[
-                  const SizedBox(height: 12),
-                  _FinishingCard(backend: backend, seconds: seconds),
-                ],
                 if (backend.receivedSongs.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   _ReceivedSongs(names: backend.receivedSongs),
@@ -300,9 +296,9 @@ class _SyncSheetState extends State<_SyncSheet> {
                   ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Both devices tap Sync now with the same key. Once connected, each '
-                  'side sends its new, renamed and deleted songs, and the connection '
-                  'closes by itself when both are done.',
+                  'Both devices tap Sync now with the same key. They connect through '
+                  'the sync server, send each other the songs the other one is '
+                  'missing, and finish by themselves.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                 ),
@@ -316,19 +312,16 @@ class _SyncSheetState extends State<_SyncSheet> {
   }
 }
 
-/// "Sent 3 songs • Received 2 songs" for the current sync, or null if
-/// nothing has moved yet.
+/// "The other device has 12 songs  •  Received 2 songs" during a sync, or
+/// null before the devices are paired. (The backend doesn't report the
+/// songs it sends, only the ones that arrive.)
 String? _progress(Backend b) {
+  if (!b.isSyncing) return null;
   String songs(int n) => n == 1 ? '1 song' : '$n songs';
   final parts = [
-    if (b.songsSent > 0) 'Sent ${songs(b.songsSent)}',
+    if (b.otherDeviceSongs case final n?) 'The other device has ${songs(n)}',
     if (b.songsReceived > 0) 'Received ${songs(b.songsReceived)}',
-    if (b.songsRenamed > 0) '${songs(b.songsRenamed)} renamed',
-    if (b.songsDeleted > 0) '${songs(b.songsDeleted)} deleted',
   ];
-  if (b.doneSending && b.isSyncing) {
-    parts.add(b.songsSent == 0 ? 'Nothing new to send' : 'All sent');
-  }
   return parts.isEmpty ? null : parts.join('  •  ');
 }
 
@@ -345,51 +338,12 @@ String syncSummary(Backend b) {
   return '$pending  •  $last';
 }
 
-/// "Sync complete: received 3 songs, sent 2." (+ a warning about songs that
-/// arrived incomplete).
+/// "Sync complete: received 3 songs." or "everything was already up to date".
 String _completeText(Backend b) {
-  String songs(int n) => n == 1 ? '1 song' : '$n songs';
-  final parts = [
-    if (b.songsReceived > 0) 'received ${songs(b.songsReceived)}',
-    if (b.songsSent > 0) 'sent ${songs(b.songsSent)}',
-    if (b.songsRenamed > 0) '${songs(b.songsRenamed)} renamed',
-    if (b.songsDeleted > 0) '${songs(b.songsDeleted)} deleted',
-  ];
-  final summary = parts.isEmpty ? 'Sync complete: everything was already up to date.'
-      : 'Sync complete: ${parts.join(', ')}.';
-  if (b.songsIncomplete == 0) return summary;
-  return '$summary ${songs(b.songsIncomplete)} arrived incomplete; sync again to fix.';
-}
-
-/// "Everything is synced. Closing the connection in 7 s" with Stay connected /
-/// Finish now. Shown once all our songs are confirmed and the other device
-/// has gone quiet.
-class _FinishingCard extends StatelessWidget {
-  final Backend backend;
-  final int seconds;
-  const _FinishingCard({required this.backend, required this.seconds});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 4, 4),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHigh,
-        borderRadius: BorderRadius.circular(rounded(12)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.done_all_rounded, color: Colors.greenAccent),
-          const SizedBox(width: 12),
-          Expanded(child: Text('All done. Closing the connection in $seconds s')),
-        ]),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-          TextButton(onPressed: backend.keepConnected, child: const Text('Stay connected')),
-          TextButton(onPressed: backend.finishSync, child: const Text('Finish now')),
-        ]),
-      ]),
-    );
-  }
+  final n = b.songsReceived;
+  if (n == 0) return 'Sync complete: the other device has your songs, and you have all of theirs.';
+  return 'Sync complete: received ${n == 1 ? '1 song' : '$n songs'}. '
+      'The other device also has all of yours.';
 }
 
 /// The songs that arrived from the other device; tap one to play it.
@@ -453,18 +407,16 @@ class _StatusRow extends StatelessWidget {
         ),
       SyncState.connecting => (
           const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-          backend.syncPeer == null
-              ? 'Waiting for another device with this key…'
-              : 'Found ${backend.syncPeer}, connecting…'
+          'Waiting for another device with this key… '
+              '(up to ${Backend.partnerTimeout.inSeconds} s)'
         ),
       SyncState.paired => (
           Icon(Icons.link_rounded, color: AppColors.accent),
-          'Connected to ${backend.syncPeer ?? "the other device"}'
-              '${backend.syncMode == null ? '' : ' (${backend.syncMode})'}'
+          'Connected through the sync server. Exchanging songs…'
         ),
       SyncState.cancelling => (
           const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-          'Stopping sync…'
+          backend.syncError ?? 'Stopping sync…'
         ),
       SyncState.cancelled => (
           const Icon(Icons.stop_circle_outlined, color: AppColors.textSecondary),
@@ -472,8 +424,8 @@ class _StatusRow extends StatelessWidget {
         ),
       SyncState.noPartner => (
           const Icon(Icons.person_search_rounded, color: Colors.amber),
-          'No device with this key found. The server waits 20 seconds, so start '
-              'sync on both devices at about the same time.'
+          'No device with this key joined within a minute. Start sync on both '
+              'devices at about the same time.'
         ),
       SyncState.finished => (
           const Icon(Icons.check_circle_rounded, color: Colors.greenAccent),
@@ -481,7 +433,7 @@ class _StatusRow extends StatelessWidget {
         ),
       SyncState.failed => (
           const Icon(Icons.error_outline_rounded, color: Colors.redAccent),
-          'Sync stopped with an error (see Debug log)'
+          backend.syncError ?? 'Sync stopped with an error (see Debug log)'
         ),
     };
     return Container(

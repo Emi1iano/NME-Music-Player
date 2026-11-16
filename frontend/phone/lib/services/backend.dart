@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
@@ -12,7 +14,7 @@ import 'app_log.dart';
 import 'appearance.dart';
 
 // The C function exported by Emiliano's Zig library
-// (backend/NetworksButBetter/backend/src/api.zig):
+// (backend/simple1/api.zig):
 //   int32_t clientAPI(const char* command);   0 = ok, -1 = error
 typedef _ClientApiC = Int32 Function(Pointer<Utf8> command);
 typedef _ClientApiDart = int Function(Pointer<Utf8> command);
@@ -32,24 +34,27 @@ enum SyncState {
 /// The bridge between the Flutter app and the Zig backend (libbackend.so).
 ///
 /// The backend is a command-line style API: we send it a text command like
-/// "add Album/song.mp3" and it works with files under the current working
-/// folder (the app's data folder):
-///   testing/app/music/   the songs (this is also the app's Music folder)
-///   testing/app/key.txt  this device's 8-digit sync key
-///   (app/... instead of testing/app/... once the backend's TESTING flag is off)
+/// `add "/full/path/song.mp3"` and it keeps its files under the current
+/// working folder (the app's data folder):
+///   testing2/app/music/            the songs (also the app's Music folder)
+///   testing2/app/key.txt           this device's 8-digit sync key
+///   testing2/app/music_table.txt   every song it knows (hash, stats, path)
+///   testing2/app/changes.txt       deletes/renames for the next sync
 ///
-/// Commands: add [path], rename [path] [newname], delete [path], sync [key],
-/// sync_new_key. Paths are relative to the music folder.
-/// `sync` never returns (it keeps the connection open), so it runs in its own
-/// isolate; see startSync.
+/// Commands (backend/simple1/api.zig): add, rename, delete, remove, stat,
+/// rescan, sync [key], sync_new_key, resettable, resetchanges, resetpaths.
+/// Paths must be ABSOLUTE; the app quotes them so spaces work.
+/// `sync` blocks until the sync is over, so it runs in its own isolate; see
+/// startSync.
 class Backend extends ChangeNotifier {
   // Singleton: one bridge for the whole app (Backend.instance).
   Backend._();
   static final Backend instance = Backend._();
 
   static const _libName = 'libbackend.so';
-  // v2: the backend before 2026-10 didn't really record `add`, so start over.
-  static const _addedPrefsKey = 'backend_added_paths_v2';
+  // v3: Emiliano's simple1 backend keeps a new song table, so add every song
+  // again.
+  static const _addedPrefsKey = 'backend_added_paths_v3';
   static const _lastSyncPrefsKey = 'backend_last_synced_at';
 
   bool available = false;   // true once libbackend.so loaded on this device
@@ -64,9 +69,9 @@ class Backend extends ChangeNotifier {
   // shares files between commands, so two at once could corrupt them).
   Future<void> _queue = Future.value();
 
-  // The backend's own folder inside baseDir: "testing/app" while
-  // TESTING = true in backend/client.zig, "app" once he turns it off.
-  static const appFolder = 'testing/app';
+  // The backend's own folder inside baseDir (app_path in
+  // backend/simple1/client.zig).
+  static const appFolder = 'testing2/app';
 
   // CHAT_MODE in backend/client.zig: when true, a connected sync sends typed
   // text messages instead of songs (the Sync panel then shows a message box).
@@ -85,17 +90,16 @@ class Backend extends ChangeNotifier {
   /// device (for the "NEW" tag). Set by Library.
   void Function(String name)? onSongReceived;
 
-  // Where the backend keeps the key: testing/app/ while its TESTING flag is
-  // on, app/ otherwise. The old backend used app/cache/.
-  List<File> get _keyFiles => [
+  // Where the backend keeps the key, and where older backends kept it.
+  File get _keyFile => File(p.join(baseDir, appFolder, 'key.txt'));
+  List<File> get _olderKeyFiles => [
         File(p.join(baseDir, 'testing', 'app', 'key.txt')),
         File(p.join(baseDir, 'app', 'key.txt')),
+        File(p.join(baseDir, 'app', 'cache', 'key.txt')),
       ];
-  File get _oldKeyFile => File(p.join(baseDir, 'app', 'cache', 'key.txt'));
 
-  /// The key file the backend is using (the first that exists).
-  File get _activeKeyFile =>
-      _keyFiles.firstWhere((f) => f.existsSync(), orElse: () => _keyFiles.first);
+  /// A song's full path, which the backend's commands need.
+  String _absolute(String trackPath) => p.join(musicPath, trackPath);
 
   /// Called at startup with the folder that holds the app's data.
   Future<void> init(String baseDir) async {
@@ -130,12 +134,19 @@ class Backend extends ChangeNotifier {
     _blockStdin();
     AppLog.instance.info('Backend: loaded $_libName, working folder $baseDir');
 
-    // Keep the phone's existing key when moving from the old backend layout.
-    if (!_keyFiles.any((f) => f.existsSync()) && _oldKeyFile.existsSync()) {
-      final old = (await _oldKeyFile.readAsString()).trim();
-      if (RegExp(r'^\d{8}$').hasMatch(old)) {
-        await _writeKey(old);
-        AppLog.instance.info('Backend: kept the existing sync key for the new backend');
+    // Keep the phone's existing key when moving from an older backend layout.
+    if (!_keyFile.existsSync()) {
+      for (final old in _olderKeyFiles) {
+        try {
+          final text = (await old.readAsString()).trim();
+          if (RegExp(r'^\d{8}$').hasMatch(text)) {
+            await _writeKey(text);
+            AppLog.instance.info('Backend: kept the existing sync key for the new backend');
+            break;
+          }
+        } catch (_) {
+          // not there: try the next one
+        }
       }
     }
 
@@ -158,7 +169,7 @@ class Backend extends ChangeNotifier {
   /// [trackPath] is relative to the Music folder, e.g. "Album/song.mp3".
   Future<bool> add(String trackPath) async {
     if (!_checkArg(trackPath, 'add')) return false;
-    final code = await _run('add ${_quote(trackPath)}');
+    final code = await _run('add ${_quote(_absolute(trackPath))}');
     if (code != 0) return false;
     added.add(trackPath);
     await _saveAdded();
@@ -177,7 +188,7 @@ class Backend extends ChangeNotifier {
       AppLog.instance.warning('Backend: new name "$newName" must not contain a folder');
       return false;
     }
-    final code = await _run('rename ${_quote(trackPath)} ${_quote(newName)}');
+    final code = await _run('rename ${_quote(_absolute(trackPath))} ${_quote(newName)}');
     final folder = p.posix.dirname(trackPath);
     final newPath = folder == '.' ? newName : '$folder/$newName';
     final moved = File(p.join(musicPath, newPath)).existsSync() &&
@@ -188,9 +199,6 @@ class Backend extends ChangeNotifier {
       return false;
     }
     if (code != 0) {
-      // The backend renamed the file and recorded the change, then failed
-      // updating its folder list (it re-opens the old name). The rename
-      // itself happened, so carry on.
       AppLog.instance.warning('Backend: rename "$trackPath" -> "$newName" done, but the '
           'backend reported an error afterwards (code $code)');
     }
@@ -207,13 +215,14 @@ class Backend extends ChangeNotifier {
   /// delete it too at the next sync. Returns true only if the file is gone.
   Future<bool> delete(String trackPath) async {
     if (!_checkArg(trackPath, 'delete')) return false;
-    final code = await _run('delete ${_quote(trackPath)}');
+    final code = await _run('delete ${_quote(_absolute(trackPath))}');
     if (code != 0) {
       AppLog.instance.warning('Backend: delete "$trackPath" failed (code $code)');
       return false;
     }
-    // The reworked backend records the delete (table + changes.txt) but no
-    // longer removes the file itself, so remove it here if it's still there.
+    // The backend deletes the file, except when it skips the command (the
+    // song isn't in its table, or already has a rename waiting to sync):
+    // then remove it here.
     final file = File(p.join(musicPath, trackPath));
     try {
       if (file.existsSync()) file.deleteSync();
@@ -227,16 +236,19 @@ class Backend extends ChangeNotifier {
     return true;
   }
 
-  /// `testreset` (for debugging): empties the backend's song table, its
-  /// changes.txt and its list of music folders. Song files and the key are
-  /// kept. Also forgets which songs the app already added, so the next scan
-  /// adds them all again.
+  /// Reset sync data (Settings → Troubleshooting): `resettable`,
+  /// `resetchanges` and `resetpaths` empty the backend's song table, its
+  /// pending changes and its list of music folders. Song files and the key
+  /// are kept. Also forgets which songs the app already added, so the next
+  /// scan adds them all again.
   Future<bool> testReset() async {
     if (!available || isSyncing) return false;
-    final code = await _run('testreset');
-    if (code != 0) {
-      AppLog.instance.warning('Backend: testreset failed (code $code)');
-      return false;
+    for (final command in const ['resettable', 'resetchanges', 'resetpaths']) {
+      final code = await _run(command);
+      if (code != 0) {
+        AppLog.instance.warning('Backend: $command failed (code $code)');
+        return false;
+      }
     }
     added.clear();
     await _saveAdded();
@@ -263,77 +275,60 @@ class Backend extends ChangeNotifier {
 
   // ------------------------------------------------------------------ sync
 
+  // Emiliano's sync server (Client.client in backend/simple1/client.zig).
+  // Both devices connect to it over TCP with the same key; it pairs them and
+  // passes the data between them.
+  static const _serverHost = '24.243.26.72';
+  static const _serverPort = 5252;
+
+  /// How long to wait for the other device before giving up. (The backend
+  /// itself waits forever.)
+  static const partnerTimeout = Duration(seconds: 60);
+
   SyncState syncState = SyncState.idle;
   bool get isSyncing =>
       syncState == SyncState.connecting ||
       syncState == SyncState.paired ||
       syncState == SyncState.cancelling;
-  String? syncPeer;              // "1.2.3.4:5678" once the server pairs us
-  String? syncMode;              // "direct" or "through the server"
   DateTime? syncStartedAt;
   final List<String> syncLines = []; // the backend's messages during this sync
   // What this sync has done so far (shown in the Sync panel).
-  int songsSent = 0, songsReceived = 0, songsRenamed = 0, songsDeleted = 0;
-  int songsIncomplete = 0;           // received, but the backend's hash check failed
+  int songsReceived = 0;
   final List<String> receivedSongs = []; // file names, in the order they arrived
-  bool doneSending = false;          // we've sent all our changes
-  int? finishingIn;                  // seconds until the sync closes by itself (null: not yet)
-  bool stayConnected = false;        // "Stay connected" pressed: don't close by itself
+  int? otherDeviceSongs;             // songs the other device has ("Hashes Recieved: N")
+  String? syncError;                 // why the last sync failed, in plain words
 
-  // Finishing a sync by itself: the backend never says "the other device is
-  // done", so the app closes the connection once everything WE had to send
-  // is confirmed received ("Done sending" per song) and nothing has arrived
-  // for [_quietBeforeFinish].
-  // The backend prints nothing while a song is ARRIVING (only when it's
-  // complete), so "quiet" can also mean "the other device is still sending
-  // to us". Wait long enough for a song to cross: through the server (relay,
-  // e.g. a phone on mobile data) that can take a minute.
-  Duration get _quietBeforeFinish => syncMode == 'through the server'
-      ? const Duration(seconds: 60)
-      : const Duration(seconds: 25);
-  int _songsToSend = 0;              // "add" lines in changes.txt when the sync started
-  int _songsConfirmed = 0;           // "Done sending" lines so far
-  DateTime _lastActivity = DateTime.now();
-  bool _finishing = false;           // the app is closing a completed sync
-  Timer? _rescanSoon;                // rescans shortly after the other device changes files
+  bool _serverDown = false;          // the backend printed "Server down"
+  bool _receiveFailed = false;       // the backend printed "Error recieving"
+  bool _timedOut = false;            // cancelled by [partnerTimeout], not the user
+  bool _sawWaiting = false;          // "Waiting for other client" already logged once
+  Timer? _rescanSoon;                // rescans shortly after songs arrive
   Timer? _syncPoll;
+  Timer? _cancelTimer;
 
-  /// `sync`: sends this phone's key to the pairing server and waits for
-  /// another device with the same key, then connects to it directly.
+  /// `sync`: connects to the sync server with this phone's key and waits for
+  /// another device with the same key. Once paired, each side sends the
+  /// other the songs it doesn't have, then the backend returns by itself.
   ///
-  /// The backend's sync doesn't return (it keeps the connection open), so it
-  /// runs in its OWN background isolate instead of the command queue; add,
-  /// rename and sync_new_key keep working meanwhile. Its messages are read
-  /// every second and shown in the Sync panel and the debug log.
+  /// The call blocks until the sync is over, so it runs in its OWN
+  /// background isolate. Its messages are read every second and shown in
+  /// the Sync panel and the debug log.
   ///
-  /// [withKey]: another device's key, to pair with that device. It's saved
-  /// as this phone's key first, because the backend's `sync [key]` currently
-  /// checks the key but then uses the saved one.
+  /// [withKey]: another device's key, to pair with that device. The backend
+  /// saves it as this phone's key (`sync [key]`).
   Future<void> startSync({String? withKey}) async {
     if (!available || isSyncing) return;
     if (withKey != null && !RegExp(r'^\d{8}$').hasMatch(withKey)) return;
     final command = withKey == null ? 'sync' : 'sync $withKey';
-    if (withKey != null) {
-      await _queue; // let any running command finish before changing the key
-      await _writeKey(withKey);
-      key = withKey;
-    }
-    await _queue; // nothing else may be using the backend while it reloads
-    _reloadBackend();
+    await _queue; // let any running command finish first
+    if (withKey != null) key = withKey;
     syncState = SyncState.connecting;
-    syncPeer = null;
-    syncMode = null;
-    _punchingDone = false;
     syncLines.clear();
-    songsSent = songsReceived = songsRenamed = songsDeleted = songsIncomplete = 0;
     receivedSongs.clear();
-    doneSending = false;
-    finishingIn = null;
-    stayConnected = false;
-    _finishing = false;
-    _changesAtStart = _readChanges();
-    _songsToSend = _changesAtStart.where((l) => l.startsWith('add')).length;
-    _songsConfirmed = 0;
+    songsReceived = 0;
+    otherDeviceSongs = null;
+    syncError = null;
+    _serverDown = _receiveFailed = _timedOut = _sawWaiting = false;
     syncStartedAt = DateTime.now();
     notifyListeners();
     _logBackendOutput(); // skip older output so the panel only shows this sync
@@ -345,36 +340,32 @@ class Backend extends ChangeNotifier {
     done.listen((message) {
       done.close();
       _syncPoll?.cancel();
+      _cancelTimer?.cancel();
       _readSyncOutput();
       final code = message is int ? message : -1;
       AppLog.instance.info('Backend < $command = $code');
-      final wasCancelling = syncState == SyncState.cancelling;
-      _stopCancelling();
-      finishingIn = null;
-      // The server sends "Disconnected" (TERMINATE) to a device that waited
-      // 20 s without another device using the same key.
-      final nobodyCame = syncPeer == null && !_punchingDone && syncMode == 'disconnected';
-      syncState = _finishing
-          ? SyncState.finished
-          : wasCancelling
-              ? SyncState.cancelled
-              : nobodyCame
-                  ? SyncState.noPartner
-                  : (code == 0 ? SyncState.finished : SyncState.failed);
-      if (wasCancelling && !_finishing) AppLog.instance.info('Backend: sync cancelled');
-      // Connected to another device and ended normally: remember when.
-      if (syncState == SyncState.finished && _punchingDone) {
+      if (_timedOut) {
+        syncState = SyncState.noPartner;
+      } else if (syncState == SyncState.cancelling) {
+        syncState = SyncState.cancelled;
+        AppLog.instance.info('Backend: sync cancelled');
+      } else if (_serverDown) {
+        syncState = SyncState.failed;
+        syncError = "Couldn't reach the sync server. Ask Emiliano if it's running.";
+      } else if (code != 0 || _receiveFailed) {
+        syncState = SyncState.failed;
+        syncError ??= 'Sync stopped with an error (see Debug log)';
+      } else {
+        syncState = SyncState.finished;
+        syncError = null;
         lastSyncedAt = DateTime.now();
         SharedPreferences.getInstance().then(
             (prefs) => prefs.setInt(_lastSyncPrefsKey, lastSyncedAt!.millisecondsSinceEpoch));
-        AppLog.instance.info('Backend: sync complete (sent $songsSent, received $songsReceived)');
+        AppLog.instance.info('Backend: sync complete (received $songsReceived)');
         Appearance.instance.vibrate();
-        // Everything we queued was confirmed: take it off the backend's queue
-        // (it never clears changes.txt itself, so every sync re-sent every song).
-        if (_songsConfirmed >= _songsToSend) _clearDeliveredChanges();
       }
       _refreshPending();
-      if (songsReceived + songsRenamed + songsDeleted > 0) {
+      if (songsReceived > 0) {
         _rescanSoon?.cancel();
         onFilesChanged?.call();
       }
@@ -387,252 +378,87 @@ class Backend extends ChangeNotifier {
       done.close();
       AppLog.instance.error('Backend: could not start sync', e, st);
       syncState = SyncState.failed;
+      syncError = 'Could not start the sync (see Debug log)';
       notifyListeners();
       return;
     }
     _syncPoll = Timer.periodic(const Duration(seconds: 1), (_) {
       _readSyncOutput();
-      _checkFinished();
+      _checkPartnerTimeout();
     });
   }
 
-  /// Background isolate entry point: runs the (long) sync command, then
-  /// reports its exit code back to the app.
+  /// Background isolate entry point: runs the sync command, then reports its
+  /// exit code back to the app.
   static void _syncEntry((String, SendPort) args) {
     final (command, done) = args;
     done.send(_callNative(command));
   }
 
   /// Copies new backend output into the panel and works out the status from
-  /// the backend's own messages (e.g. "Connecting with 1.2.3.4:5678").
+  /// the backend's own messages.
   void _readSyncOutput() {
     final lines = _logBackendOutput();
     if (lines.isEmpty) return;
     syncLines.addAll(lines);
     if (syncLines.length > 200) syncLines.removeRange(0, syncLines.length - 200);
     for (final line in lines) {
-      // The server matched us with another device using the same key.
-      final m = RegExp(r'Other Client Public IP: (\S+)').firstMatch(line);
-      if (m != null) syncPeer = m.group(1);
-      // Connected: directly ("Done Punching", "USE LOCAL/PUBLIC IP") or, if a
-      // direct connection fails, relayed through the server.
-      final cancelling = syncState == SyncState.cancelling;
-      if (line.contains('Done Punching') || line.startsWith('USE ')) {
-        if (!_punchingDone) _lastActivity = DateTime.now();
-        _punchingDone = true;
-        if (!cancelling) {
-          syncState = SyncState.paired;
-          syncMode = 'direct';
-        }
-      } else if (line.contains('Switching to relay')) {
-        if (!_punchingDone) _lastActivity = DateTime.now();
-        _punchingDone = true;
-        if (!cancelling) {
-          syncState = SyncState.paired;
-          syncMode = 'through the server';
-        }
-      } else if (line.startsWith('Disconnected')) {
-        // The other device or the server (after 60 s of relaying) hung up.
-        syncMode = 'disconnected';
-      }
-      // Anything the backend says once connected counts as activity, so a
-      // sync that is still moving songs doesn't close by itself.
-      if (_punchingDone) _lastActivity = DateTime.now();
-      // Songs going each way. (Older backend messages first, then the
-      // reworked backend's: "Sending file x" / "Done sending" /
-      // "Successfully recieved song x".)
-      if (line.startsWith('file header:') || line.startsWith('Sending file ')) {
-        songsSent++;
-      } else if (line.startsWith('Done sending')) {
-        // The other device confirmed every piece of the song we sent.
-        _songsConfirmed++;
-        if (_songsConfirmed >= _songsToSend) doneSending = true;
-      } else if (line.startsWith('DONE SENDING STUFF')) {
-        doneSending = true;
-      } else if (line.startsWith('adding file ') ||
-          line.startsWith('Successfully recieved song ')) {
+      if (line.startsWith('Server down')) {
+        _serverDown = true;
+      } else if (line.startsWith('Got change') ||
+          line.startsWith('Sending Hashes') ||
+          line.startsWith('Hashes Recieved')) {
+        // The server paired us and the two devices are comparing songs.
+        if (syncState == SyncState.connecting) syncState = SyncState.paired;
+        final n = RegExp(r'^Hashes Recieved: (\d+)').firstMatch(line);
+        if (n != null) otherDeviceSongs = int.tryParse(n.group(1)!);
+      } else if (line.startsWith('Recieved: ')) {
+        // "Recieved: 5380410 bytes: song.mp3": one whole song arrived.
         songsReceived++;
-        const prefix = 'Successfully recieved song ';
-        if (line.startsWith(prefix)) {
-          final name = line.substring(prefix.length).trim();
-          if (name.isNotEmpty) {
-            receivedSongs.add(name);
-            onSongReceived?.call(name);
-            // Don't `add` it to the backend after the rescan: that would
-            // queue it as a new song and send it straight back to the
-            // device it came from at the next sync.
-            if (added.add(name)) _saveAdded();
-          }
+        final m = RegExp(r'^Recieved: \d+ bytes: (.+)$').firstMatch(line);
+        final name = m?.group(1)?.trim();
+        if (name != null && name.isNotEmpty) {
+          receivedSongs.add(name);
+          onSongReceived?.call(name);
+          // The backend already added it to its song table.
+          if (added.add(name)) _saveAdded();
         }
         _filesChanged();
-      } else if (line.startsWith('Hashes dont match')) {
-        // A song arrived incomplete (the backend keeps the partial file).
-        songsIncomplete++;
-        AppLog.instance.warning('Backend: a received song was incomplete');
-        _filesChanged();
-      } else if (line.startsWith('renaming: ')) {
-        songsRenamed++;
-        _filesChanged();
-      } else if (line.startsWith('id to be deleted')) {
-        songsDeleted++;
-        _filesChanged();
+      } else if (line.startsWith('Error recieving')) {
+        _receiveFailed = true;
+        syncError = 'The connection dropped while receiving songs. Sync again to get the rest.';
       }
     }
     notifyListeners();
   }
 
-  /// The other device changed files on this phone: rescan the library a
-  /// couple of seconds later (by then the backend has finished writing, and
-  /// several songs in a row only cause one rescan).
+  /// Songs arrived: rescan the library a couple of seconds later (several
+  /// songs in a row only cause one rescan).
   void _filesChanged() {
     _rescanSoon?.cancel();
     _rescanSoon = Timer(const Duration(seconds: 2), () => onFilesChanged?.call());
   }
 
-  /// Called every second while syncing: once connected, everything we had
-  /// to send is confirmed and the other device has been quiet for a while,
-  /// count down and then close the connection ([finishingIn] drives the
-  /// "Closing in 7 s" line in the Sync panel).
-  void _checkFinished() {
-    if (syncState != SyncState.paired || stayConnected || _finishing) {
-      if (finishingIn != null) {
-        finishingIn = null;
-        notifyListeners();
-      }
-      return;
-    }
-    if (_songsConfirmed >= _songsToSend) doneSending = true;
-    if (!doneSending) return;
-    final left = _quietBeforeFinish - DateTime.now().difference(_lastActivity);
-    if (left <= Duration.zero) {
-      finishSync();
-    } else {
-      finishingIn = (left.inMilliseconds / 1000).ceil();
-      notifyListeners();
-    }
+  /// Gives up when no other device joined within [partnerTimeout].
+  void _checkPartnerTimeout() {
+    final started = syncStartedAt;
+    if (syncState != SyncState.connecting || started == null) return;
+    if (DateTime.now().difference(started) < partnerTimeout) return;
+    AppLog.instance.info('Backend: no other device joined within '
+        '${partnerTimeout.inSeconds} s');
+    _timedOut = true;
+    cancelSync();
   }
 
-  /// Closes a sync that has done its work. Ends as "Sync complete" (not
-  /// "cancelled") and records the time.
-  Future<void> finishSync() async {
-    if (syncState != SyncState.paired || _finishing) return;
-    _finishing = true;
-    finishingIn = null;
-    AppLog.instance.info('Backend: everything sent and received, closing the connection');
-    await cancelSync();
-    // Couldn't stop it (cancelSync put the state back): let the user try again.
-    if (syncState == SyncState.paired) _finishing = false;
-  }
-
-  /// "Stay connected": keep the connection open instead of closing it by
-  /// itself (e.g. the other device is still sending a big song).
-  void keepConnected() {
-    stayConnected = true;
-    finishingIn = null;
-    notifyListeners();
-  }
-
-  /// The backend's list of changes the next sync will send (one per line,
-  /// e.g. "add id:3", "delete id:1").
-  // changes.txt as it was when the current sync started.
-  List<String> _changesAtStart = const [];
-
-  /// Removes the changes the last sync delivered from the backend's
-  /// changes.txt, keeping any added since (none can be: commands wait while a
-  /// sync runs). Leaves the song table alone, so Rename and Delete keep
-  /// working for these songs; `testreset` would wipe it.
-  void _clearDeliveredChanges() {
-    try {
-      final file = File(p.join(baseDir, appFolder, 'changes.txt'));
-      if (!file.existsSync()) return;
-      final now = _readChanges();
-      final n = _changesAtStart.length;
-      final same = now.length >= n &&
-          List.generate(n, (i) => now[i] == _changesAtStart[i]).every((x) => x);
-      if (!same) {
-        AppLog.instance.warning('Backend: changes.txt changed during the sync; left as is');
-        return;
-      }
-      final rest = now.sublist(n);
-      file.writeAsStringSync(rest.isEmpty ? '' : '${rest.join('\n')}\n');
-      AppLog.instance.info('Backend: cleared $n delivered change(s) from the queue');
-    } catch (e) {
-      AppLog.instance.warning('Backend: could not clear delivered changes', e);
-    }
-  }
-
-  /// Unloads the backend library so the next call loads it fresh.
-  ///
-  /// The backend keeps the number of the last transfer it received in a
-  /// global (Reliable.Rx.last_done in backend/client.zig) and silently drops
-  /// a new transfer with the same number, while still confirming it. Each app
-  /// numbers its transfers from 1 after a restart, so a song from a device
-  /// that restarted since the last sync could vanish. A fresh library starts
-  /// with no "last transfer". Only between commands: never while one runs.
-  void _reloadBackend() {
-    try {
-      if (Platform.isWindows) {
-        final k = DynamicLibrary.open('kernel32.dll');
-        final getModule = k.lookupFunction<IntPtr Function(Pointer<Utf16>),
-            int Function(Pointer<Utf16>)>('GetModuleHandleW');
-        final free =
-            k.lookupFunction<Int32 Function(IntPtr), int Function(int)>('FreeLibrary');
-        final name = _libName.toNativeUtf16();
-        try {
-          // Every load added a reference: release them all.
-          for (var i = 0; i < 10000; i++) {
-            final h = getModule(name);
-            if (h == 0) break;
-            free(h);
-          }
-          AppLog.instance.info('Backend: library reloaded for this sync '
-              '(${getModule(name) == 0 ? 'unloaded' : 'still loaded'})');
-        } finally {
-          malloc.free(name);
-        }
-      } else if (Platform.isAndroid) {
-        final libc = DynamicLibrary.process();
-        final dlopen = libc.lookupFunction<Pointer<Void> Function(Pointer<Utf8>, Int32),
-            Pointer<Void> Function(Pointer<Utf8>, int)>('dlopen');
-        final dlclose = libc.lookupFunction<Int32 Function(Pointer<Void>),
-            int Function(Pointer<Void>)>('dlclose');
-        const rtldNow = 2, rtldNoLoad = 4; // only find it if it's already loaded
-        final name = _libName.toNativeUtf8();
-        try {
-          for (var i = 0; i < 10000; i++) {
-            final h = dlopen(name, rtldNow | rtldNoLoad);
-            if (h == nullptr) break;
-            dlclose(h); // the reference dlopen just added
-            if (dlclose(h) != 0) break; // and one of the older ones
-          }
-          final left = dlopen(name, rtldNow | rtldNoLoad);
-          if (left != nullptr) dlclose(left);
-          AppLog.instance.info('Backend: library reloaded for this sync '
-              '(${left == nullptr ? 'unloaded' : 'still loaded'})');
-        } finally {
-          malloc.free(name);
-        }
-      }
-    } catch (e) {
-      // Worst case: a song from a restarted device is skipped this time.
-      AppLog.instance.warning('Backend: could not reload the backend library', e);
-    }
-  }
-
-  List<String> _readChanges() {
-    try {
-      final file = File(p.join(baseDir, appFolder, 'changes.txt'));
-      if (!file.existsSync()) return const [];
-      return file.readAsLinesSync().map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-    } catch (e) {
-      AppLog.instance.warning('Backend: could not read changes.txt', e);
-      return const [];
-    }
-  }
-
-  /// Updates [pendingChanges] (the badge on the Sync button).
+  /// Updates [pendingChanges] (the badge on the Sync button): deletes,
+  /// removes and renames the next sync tells the other device about.
+  /// changes.txt holds one 33-byte record per change (type + song hash).
   void _refreshPending() {
-    final count = _readChanges().length;
+    var count = 0;
+    try {
+      final file = File(p.join(baseDir, appFolder, 'changes.txt'));
+      if (file.existsSync()) count = file.lengthSync() ~/ 33;
+    } catch (_) {}
     if (count != pendingChanges) {
       pendingChanges = count;
       notifyListeners();
@@ -641,103 +467,136 @@ class Backend extends ChangeNotifier {
 
   // --------------------------------------------------------- cancelling sync
 
-  bool _punchingDone = false;        // the backend finished its connection attempts
-  RawDatagramSocket? _cancelSocket;  // used to send the backend its stop message
-  Timer? _cancelTimer;
-  DateTime? _cancelStarted;
-
-  // The backend's "disconnect" message code (ClientCode.TERMINATE in
-  // backend/server.zig).
-  static const _codeTerminate = 0x0A;
-
   /// Stops a running sync without closing the app.
   ///
-  /// The backend's sync ends when its listener receives a TERMINATE message
-  /// (the same one the server or the other device sends to disconnect). Its
-  /// UDP socket listens on this phone, so we send it TERMINATE on 127.0.0.1.
-  /// That works whether it's still waiting for the server or connected.
-  /// If connected, we first "type" EXIT into its input so it tells the other
-  /// device it's leaving.
+  /// - Still waiting for the other device: closing the backend's connection
+  ///   doesn't stop it (it only moves on once the server says the other
+  ///   device is there), so the app stands in for the other device; see
+  ///   [_releaseWaitingBackend].
+  /// - Connected: shut down the backend's connection to the server, which
+  ///   makes its sending and receiving fail and the sync return.
   Future<void> cancelSync() async {
     if (!isSyncing || syncState == SyncState.cancelling) return;
     final before = syncState;
     syncState = SyncState.cancelling;
-    _cancelStarted = DateTime.now();
     notifyListeners();
     AppLog.instance.info('Backend: cancelling sync');
-
-    final backendPort = _findBackendPort();
-    if (backendPort == null) {
-      // The sync is still running: say so instead of pretending it stopped.
-      AppLog.instance.warning('Backend: could not find the sync socket to stop it');
-      syncState = before;
-      notifyListeners();
-      return;
+    if (before == SyncState.connecting) {
+      await _releaseWaitingBackend();
+    } else {
+      _closeSyncConnection();
     }
-    final socket = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
-    _cancelSocket = socket;
-    final backend = InternetAddress.loopbackIPv4;
-
-    // Connected in chat mode: EXIT makes the backend send TERMINATE to the
-    // other device. (Only then: otherwise nothing reads its input, and the
-    // EXIT would sit there and end a later chat immediately.)
-    if (chatMode && before == SyncState.paired) _typeToBackend('EXIT\n');
-
-    // Stop its listener; repeat every half second until sync returns (UDP
-    // messages can get lost), for up to 15 seconds.
-    void stop() => socket.send([_codeTerminate], backend, backendPort);
-    stop();
-    _cancelTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      _readSyncOutput();
-      stop();
-      if (DateTime.now().difference(_cancelStarted!) > const Duration(seconds: 15)) {
-        // Still running: show it as running again so the user can retry.
-        AppLog.instance.warning('Backend: sync did not stop yet; try Cancel again '
-            'or close and reopen the app');
-        _stopCancelling();
-        syncState = _punchingDone ? SyncState.paired : before;
-        notifyListeners();
-      }
+    // Normally the sync returns within a second or two.
+    _cancelTimer?.cancel();
+    _cancelTimer = Timer(const Duration(seconds: 15), () {
+      if (syncState != SyncState.cancelling) return;
+      AppLog.instance.warning('Backend: sync did not stop after Cancel');
+      syncError = "The sync didn't stop. Close and reopen the app to stop it.";
+      notifyListeners();
     });
   }
 
-  void _stopCancelling() {
-    _cancelTimer?.cancel();
-    _cancelTimer = null;
-    _cancelSocket?.close();
-    _cancelSocket = null;
+  /// Ends a sync that is still waiting for the other device, by playing the
+  /// other device: connect to the sync server with the same key, receive
+  /// the backend's changes, then say "I have no changes and every song you
+  /// have" and hang up. The backend then finishes normally, sending and
+  /// receiving nothing. (Same messages as backend/simple1/client.zig,
+  /// Syncing.sending/recieving.)
+  Future<void> _releaseWaitingBackend() async {
+    final k = key;
+    if (k == null) return;
+    Socket? socket;
+    try {
+      socket = await Socket.connect(_serverHost, _serverPort,
+          timeout: const Duration(seconds: 5));
+      final input = _SocketReader(socket);
+      socket.add([k.length, ...k.codeUnits]);
+      await socket.flush();
+
+      // Paired: one ack byte, then "STARTSENDING" (from the server).
+      const wait = Duration(seconds: 5);
+      await input.take(1 + 'STARTSENDING'.length).timeout(wait);
+      // The backend's changes: count, then 33 bytes each. Waiting for them
+      // also makes sure the backend got its own "STARTSENDING" first.
+      final n = _u32(await input.take(4).timeout(wait));
+      await input.take(n * 33).timeout(wait);
+
+      // Ours: no changes, and the hash of every song the backend has.
+      final hashes = _readTableHashes();
+      final out = BytesBuilder(copy: false)
+        ..add(_u32Bytes(0))
+        ..add(_u32Bytes(hashes.length));
+      for (final h in hashes) {
+        out.add(h);
+      }
+      socket.add(out.takeBytes());
+      await socket.flush();
+      await socket.close(); // "no songs from us": the backend's receiving ends
+      await input.drain().timeout(wait);
+      AppLog.instance.info('Backend: released the waiting sync');
+    } catch (e) {
+      AppLog.instance.warning('Backend: could not release the waiting sync', e);
+    } finally {
+      socket?.destroy();
+    }
   }
 
-  /// The UDP port the backend's sync is using. It starts at 32145 and counts
-  /// up if that's taken. Apps can't read /proc/net/udp on Android 10+, and
-  /// listing /proc/self/fd fails now and then (the backend opens and closes
-  /// sockets while it runs), so simply ask the system about each possible
-  /// file descriptor number with getsockname(); non-sockets just fail.
-  int? _findBackendPort() {
+  /// The song hashes in the backend's music_table.txt: per song, a 32-byte
+  /// hash, play count (4 bytes), play time (4 bytes), then the path and '\n'.
+  List<Uint8List> _readTableHashes() {
+    final hashes = <Uint8List>[];
     try {
-      final getsockname = DynamicLibrary.process().lookupFunction<
+      final file = File(p.join(baseDir, appFolder, 'music_table.txt'));
+      if (!file.existsSync()) return hashes;
+      final b = file.readAsBytesSync();
+      var i = 0;
+      while (i + 40 <= b.length) {
+        hashes.add(Uint8List.sublistView(b, i, i + 32));
+        final end = b.indexOf(10, i + 40); // the '\n' after the path
+        if (end < 0) break;
+        i = end + 1;
+      }
+    } catch (e) {
+      AppLog.instance.warning('Backend: could not read music_table.txt', e);
+    }
+    return hashes;
+  }
+
+  static int _u32(Uint8List b) => ByteData.sublistView(b).getUint32(0, Endian.little);
+  static Uint8List _u32Bytes(int v) =>
+      (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List();
+
+  /// Shuts down the backend's TCP connection to the sync server (found by
+  /// asking each possible file descriptor what it's connected to).
+  void _closeSyncConnection() {
+    try {
+      final libc = DynamicLibrary.process();
+      final getpeername = libc.lookupFunction<
           Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
-          int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('getsockname');
+          int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('getpeername');
+      final shutdown = libc.lookupFunction<Int32 Function(Int32, Int32),
+          int Function(int, int)>('shutdown');
       final addr = malloc<Uint8>(128);
       final len = malloc<Uint32>(1);
+      var closed = 0;
       try {
         for (var fd = 3; fd < 1024; fd++) {
           len.value = 128;
-          if (getsockname(fd, addr, len) != 0) continue; // not an open socket
+          if (getpeername(fd, addr, len) != 0) continue; // not a connected socket
           // sockaddr_in / sockaddr_in6: 2-byte family, then the port (big-endian).
           final family = addr[0] | (addr[1] << 8);
           if (family != 2 && family != 10) continue; // AF_INET, AF_INET6
-          final port = (addr[2] << 8) | addr[3];
-          if (port >= 32145 && port < 32145 + 100) return port;
+          if (((addr[2] << 8) | addr[3]) != _serverPort) continue;
+          if (shutdown(fd, 2) == 0) closed++; // 2 = SHUT_RDWR
         }
       } finally {
         malloc.free(addr);
         malloc.free(len);
       }
+      AppLog.instance.info('Backend: closed $closed sync connection(s)');
     } catch (e) {
-      AppLog.instance.warning('Backend: could not look up the sync socket', e);
+      AppLog.instance.warning('Backend: could not close the sync connection', e);
     }
-    return null;
   }
 
   /// Sends a text message to the connected device. The backend's sync reads
@@ -809,21 +668,19 @@ class Backend extends ChangeNotifier {
 
   /// The 8-digit key from the backend's key file, or null if there isn't one.
   Future<String?> readKey() async {
-    for (final f in _keyFiles) {
-      try {
-        final text = (await f.readAsString()).trim();
-        if (RegExp(r'^\d{8}$').hasMatch(text)) return text;
-      } catch (_) {
-        // missing: try the next location
-      }
+    try {
+      final text = (await _keyFile.readAsString()).trim();
+      if (RegExp(r'^\d{8}$').hasMatch(text)) return text;
+    } catch (_) {
+      // no key file yet
     }
     return null;
   }
 
-  /// Saves [newKey] where the backend reads it: exactly 8 digits, no newline
-  /// (its key reader rejects anything that isn't 8 bytes long).
+  /// Saves [newKey] where the backend reads it: no newline (the backend uses
+  /// the whole file as the key).
   Future<void> _writeKey(String newKey) async {
-    final file = _activeKeyFile;
+    final file = _keyFile;
     await file.parent.create(recursive: true);
     await file.writeAsString(newKey, flush: true);
   }
@@ -904,19 +761,39 @@ class Backend extends ChangeNotifier {
     }
   }
 
-  /// Copies new lines the backend printed into the debug log, and returns them.
+  /// Copies new complete lines the backend printed into the debug log, and
+  /// returns them. Strips its terminal codes (it redraws lines in place),
+  /// and keeps only the first "Waiting for other client": the backend
+  /// prints it 100 times a second while it waits.
   List<String> _logBackendOutput() {
     final lines = <String>[];
     try {
-      final bytes = _stderrFile.readAsBytesSync();
-      if (bytes.length <= _stderrRead) return lines;
-      final text = String.fromCharCodes(bytes.sublist(_stderrRead)).trim();
-      _stderrRead = bytes.length;
-      for (final line in text.split('\n')) {
+      final file = _stderrFile.openSync();
+      Uint8List bytes;
+      try {
+        final size = file.lengthSync();
+        if (size <= _stderrRead) return lines;
+        file.setPositionSync(_stderrRead);
+        bytes = file.readSync(size - _stderrRead);
+      } finally {
+        file.closeSync();
+      }
+      // Only up to the last newline: the rest is a line still being written.
+      final end = bytes.lastIndexOf(10);
+      if (end < 0) return lines;
+      _stderrRead += end + 1;
+      final text = utf8.decode(bytes.sublist(0, end), allowMalformed: true);
+      for (var line in text.split('\n')) {
+        line = line.replaceAll(RegExp(r'\x1B\[[0-9;]*[A-Za-z]'), '').trim();
         // Skip noise the Android emulator's graphics driver writes to stderr.
-        if (line.trim().isEmpty || line.startsWith('s_gl')) continue;
-        AppLog.instance.info('Backend says: ${line.trim()}');
-        lines.add(line.trim());
+        if (line.isEmpty || line.startsWith('s_gl')) continue;
+        if (line.startsWith('Waiting for other client')) {
+          if (_sawWaiting) continue;
+          _sawWaiting = true;
+          line = 'Waiting for other client';
+        }
+        AppLog.instance.info('Backend says: $line');
+        lines.add(line);
       }
     } catch (_) {
       // No output file yet: nothing to copy.
@@ -971,5 +848,57 @@ class Backend extends ChangeNotifier {
     } finally {
       malloc.free(cString);
     }
+  }
+}
+
+/// Reads exact numbers of bytes from a socket (for
+/// Backend._releaseWaitingBackend).
+class _SocketReader {
+  _SocketReader(Socket socket) {
+    _sub = socket.listen(
+      (data) {
+        _pending.addAll(data);
+        _wake();
+      },
+      onDone: () {
+        _done = true;
+        _wake();
+      },
+      onError: (_) {
+        _done = true;
+        _wake();
+      },
+    );
+  }
+
+  late final StreamSubscription<Uint8List> _sub;
+  final List<int> _pending = [];
+  bool _done = false;
+  Completer<void>? _waiter;
+
+  void _wake() {
+    final w = _waiter;
+    _waiter = null;
+    if (w != null && !w.isCompleted) w.complete();
+  }
+
+  /// The next [n] bytes; throws if the connection closes first.
+  Future<Uint8List> take(int n) async {
+    while (_pending.length < n) {
+      if (_done) throw const SocketException('Connection closed');
+      await (_waiter = Completer<void>()).future;
+    }
+    final out = Uint8List.fromList(_pending.sublist(0, n));
+    _pending.removeRange(0, n);
+    return out;
+  }
+
+  /// Reads (and ignores) everything until the other side closes.
+  Future<void> drain() async {
+    while (!_done) {
+      _pending.clear();
+      await (_waiter = Completer<void>()).future;
+    }
+    await _sub.cancel();
   }
 }

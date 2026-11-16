@@ -2,7 +2,7 @@
 # Builds the Zig backend (Emiliano's client in this repo) into the Android
 # libraries this app loads: android/app/src/main/jniLibs/<abi>/libbackend.so
 #
-# By default it compiles backend/ (his current client, client.zig + api.zig).
+# By default it compiles backend/simple1/ (his current TCP client).
 # BACKEND_SRC=<folder> builds another copy instead.
 # It compiles the source in THIS branch. To pick up newer
 # backend work, first merge Emiliano's branch into yours:
@@ -25,7 +25,7 @@ API=29   # Android 10+: first version whose libc has __tls_get_addr
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(git -C "$APP_DIR" rev-parse --show-toplevel)"
-SRC="$REPO/${BACKEND_SRC:-backend}"
+SRC="$REPO/${BACKEND_SRC:-backend/simple1}"
 SDK="${ANDROID_HOME:-${LOCALAPPDATA:-$HOME}/Android/Sdk}"
 NDK="$(ls -d "$SDK"/ndk/* | sort -V | tail -1)"
 SYSROOT="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/sysroot | head -1)"
@@ -56,13 +56,22 @@ darwin_sdk_dir=
 EOF
   OUT="$APP_DIR/android/app/src/main/jniLibs/$ABI"
   mkdir -p "$OUT"
-  # Build in a temp cache so nothing is written into backend/client.
-  (cd "$SRC" && "$ZIG" build-lib api.zig -dynamic -OReleaseFast \
+  # Build in a temp cache so nothing is written into the backend folder.
+  # If one phone type fails to compile, remove its old library (an older
+  # backend can't sync with the new one) and carry on with the others; the
+  # app then says sync isn't available on those phones.
+  if ! (cd "$SRC" && "$ZIG" build-lib api.zig -dynamic -OReleaseFast \
       -target "$TARGET" -lc --libc "$LIBC_FILE" --name backend \
-      --cache-dir "$TMP/zig-cache" -femit-bin="$OUT/libbackend.so")
+      --cache-dir "$TMP/zig-cache" -femit-bin="$OUT/libbackend.so"); then
+    rm -f "$OUT/libbackend.so"
+    echo "  $ABI: FAILED to compile, no library for these phones"
+    FAILED="${FAILED:-} $ABI"
+    continue
+  fi
   rm -f "$OUT"/*.o "$OUT"/*.pdb
   echo "  $ABI: $(wc -c < "$OUT/libbackend.so") bytes"
 done
+[ -z "${FAILED:-}" ] || echo "WARNING: not built for:$FAILED"
 
 sed -i "s#^\*\*Built from:\*\*.*#**Built from:** \`$REL\` in this branch (last source change \`$COMMIT\`) on $(date +%Y-%m-%d) with Zig $("$ZIG" version),#" \
   "$APP_DIR/android/app/src/main/jniLibs/README.md"

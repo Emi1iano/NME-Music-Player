@@ -306,6 +306,9 @@ Future<void> deleteSong(BuildContext context, Track track) async {
       .showSnackBar(SnackBar(
         content: Text('Deleted ${track.title}'),
         duration: const Duration(seconds: 5),
+        // Without this, Flutter keeps a message with a button open until
+        // it's tapped, and the song would never actually be deleted.
+        persist: false,
         action: SnackBarAction(label: 'Undo', onPressed: () {}),
       ))
       .closed;
