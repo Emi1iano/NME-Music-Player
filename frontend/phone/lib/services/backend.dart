@@ -333,6 +333,7 @@ class Backend extends ChangeNotifier {
     if (withKey != null && !RegExp(r'^\d{8}$').hasMatch(withKey)) return;
     final command = withKey == null ? 'sync' : 'sync $withKey';
     await _queue; // let any running command finish first
+    _repairTablePaths();
     if (withKey != null) key = withKey;
     syncState = SyncState.connecting;
     syncLines.clear();
@@ -557,6 +558,49 @@ class Backend extends ChangeNotifier {
     }
   }
 
+  /// Emiliano's backend records each song's path by asking the system where
+  /// the open file lives (realPath in backend/simple1/client.zig). On a
+  /// phone's shared storage that answer sometimes ends in " (deleted)" even
+  /// though the file is right there (for example after the file was moved),
+  /// and the next sync says "File ... (deleted) not found" and skips the
+  /// song. Removes that ending from music_table.txt wherever the real file
+  /// exists. Only call between backend commands.
+  void _repairTablePaths() {
+    const suffix = ' (deleted)';
+    final suffixBytes = utf8.encode(suffix);
+    try {
+      final file = File(p.join(baseDir, appFolder, 'music_table.txt'));
+      if (!file.existsSync()) return;
+      final b = file.readAsBytesSync();
+      final out = BytesBuilder(copy: false);
+      var i = 0, fixed = 0;
+      // Per song: flags (1), hash (32), play count (4), play time (4), path, '\n'.
+      while (i + 41 <= b.length) {
+        final end = b.indexOf(10, i + 41);
+        if (end < 0) break;
+        var pathEnd = end;
+        final n = suffixBytes.length;
+        if (end - (i + 41) > n &&
+            List.generate(n, (k) => b[end - n + k] == suffixBytes[k]).every((x) => x)) {
+          final real = utf8.decode(b.sublist(i + 41, end - n), allowMalformed: true);
+          if (File(real).existsSync()) {
+            pathEnd = end - n;
+            fixed++;
+          }
+        }
+        out.add(Uint8List.sublistView(b, i, pathEnd));
+        out.addByte(10);
+        i = end + 1;
+      }
+      if (fixed == 0) return;
+      if (i < b.length) out.add(Uint8List.sublistView(b, i)); // keep anything unparsed
+      file.writeAsBytesSync(out.takeBytes(), flush: true);
+      AppLog.instance.info('Backend: fixed $fixed song path(s) ending in "$suffix"');
+    } catch (e) {
+      AppLog.instance.warning('Backend: could not check music_table.txt paths', e);
+    }
+  }
+
   /// The song hashes in the backend's music_table.txt: per song, a flags
   /// byte, a 32-byte hash, play count (4 bytes), play time (4 bytes), then
   /// the path and '\n'.
@@ -676,6 +720,13 @@ class Backend extends ChangeNotifier {
     }
     AppLog.instance.info('Backend: added $ok new song(s)'
         '${failed > 0 ? ', $failed failed' : ''}');
+    // After the adds, between commands (never while one is running).
+    final done = Completer<void>();
+    _queue = _queue.then((_) {
+      _repairTablePaths();
+      done.complete();
+    });
+    await done.future;
   }
 
   Future<void> _saveAdded() async =>
