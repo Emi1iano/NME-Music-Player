@@ -56,6 +56,11 @@ class Backend extends ChangeNotifier {
   // again.
   static const _addedPrefsKey = 'backend_added_paths_v3';
   static const _lastSyncPrefsKey = 'backend_last_synced_at';
+  // Format of the backend's music_table.txt that this app's backend writes.
+  // 2: Emiliano's 3b5057c added a flags byte in front of every song, so a
+  // table written by an older backend reads as garbage and is rebuilt.
+  static const _tableFormat = 2;
+  static const _tableFormatPrefsKey = 'backend_table_format';
 
   bool available = false;   // true once libbackend.so loaded on this device
   String? unavailableReason;
@@ -148,6 +153,13 @@ class Backend extends ChangeNotifier {
           // not there: try the next one
         }
       }
+    }
+
+    // Song table from an older backend: rebuild it (the next library scan
+    // adds every song again). Song files and the key are kept.
+    if ((prefs.getInt(_tableFormatPrefsKey) ?? 0) < _tableFormat) {
+      AppLog.instance.info('Backend: rebuilding the song table for the new backend format');
+      if (await testReset()) await prefs.setInt(_tableFormatPrefsKey, _tableFormat);
     }
 
     key = await readKey();
@@ -365,10 +377,10 @@ class Backend extends ChangeNotifier {
         Appearance.instance.vibrate();
       }
       _refreshPending();
-      if (songsReceived > 0) {
-        _rescanSoon?.cancel();
-        onFilesChanged?.call();
-      }
+      // Rescan after every sync: besides songs arriving, the backend now
+      // applies the other device's deletes, removes and renames to our files.
+      _rescanSoon?.cancel();
+      onFilesChanged?.call();
       notifyListeners();
     });
     try {
@@ -513,17 +525,21 @@ class Backend extends ChangeNotifier {
       socket.add([k.length, ...k.codeUnits]);
       await socket.flush();
 
-      // Paired: one ack byte, then "STARTSENDING" (from the server).
+      // Paired: the server sends one ack byte.
       const wait = Duration(seconds: 5);
-      await input.take(1 + 'STARTSENDING'.length).timeout(wait);
-      // The backend's changes: count, then 33 bytes each. Waiting for them
-      // also makes sure the backend got its own "STARTSENDING" first.
+      await input.take(1).timeout(wait);
+      // The backend's changes: count, then 33 bytes each (type + hash), then
+      // the length of the new names for renames, then those names.
       final n = _u32(await input.take(4).timeout(wait));
       await input.take(n * 33).timeout(wait);
+      final namesLen = _u32(await input.take(4).timeout(wait));
+      await input.take(namesLen).timeout(wait);
 
-      // Ours: no changes, and the hash of every song the backend has.
+      // Ours: no changes, no rename names, and the hash of every song the
+      // backend has (so it has nothing to send us).
       final hashes = _readTableHashes();
       final out = BytesBuilder(copy: false)
+        ..add(_u32Bytes(0))
         ..add(_u32Bytes(0))
         ..add(_u32Bytes(hashes.length));
       for (final h in hashes) {
@@ -541,8 +557,9 @@ class Backend extends ChangeNotifier {
     }
   }
 
-  /// The song hashes in the backend's music_table.txt: per song, a 32-byte
-  /// hash, play count (4 bytes), play time (4 bytes), then the path and '\n'.
+  /// The song hashes in the backend's music_table.txt: per song, a flags
+  /// byte, a 32-byte hash, play count (4 bytes), play time (4 bytes), then
+  /// the path and '\n'.
   List<Uint8List> _readTableHashes() {
     final hashes = <Uint8List>[];
     try {
@@ -550,9 +567,9 @@ class Backend extends ChangeNotifier {
       if (!file.existsSync()) return hashes;
       final b = file.readAsBytesSync();
       var i = 0;
-      while (i + 40 <= b.length) {
-        hashes.add(Uint8List.sublistView(b, i, i + 32));
-        final end = b.indexOf(10, i + 40); // the '\n' after the path
+      while (i + 41 <= b.length) {
+        hashes.add(Uint8List.sublistView(b, i + 1, i + 33));
+        final end = b.indexOf(10, i + 41); // the '\n' after the path
         if (end < 0) break;
         i = end + 1;
       }
