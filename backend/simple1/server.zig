@@ -41,7 +41,7 @@ const Server = struct {
                     var buf: [4]u8 = undefined;
                     io.random(&buf);
                     try w.writeInt(u32, @bitCast(buf), .little);
-                    std.debug.print("Client {d} got new key {d}\n", .{me+1, @as(u32, @bitCast(buf))});
+                    std.debug.print("Client {d} got new key {d}\n", .{@as(u8, @intCast(me)) + 1, @as(u32, @bitCast(buf))});
                 } else {
                     try w.writeInt(u32, 0, .little);
                     std.debug.print("Client with id {d} added\n", .{id});
