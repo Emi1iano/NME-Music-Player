@@ -14,7 +14,7 @@ int32_t clientAPI(const char* command); // 0 = ok, -1 = error
 | `armeabi-v7a/` | older 32-bit phones |
 | `x86_64/` | the Android emulator |
 
-**Built from:** `backend/simple1` in this branch (last source change `3b5057c`) on 2026-11-18 with Zig 0.17.0,
+**Built from:** `backend/simple1` in this branch (last source change `5b42ec6`) on 2026-11-30 with Zig 0.17.0,
 
 ## Updating after backend changes
 

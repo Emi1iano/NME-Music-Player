@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 
 import 'app_log.dart';
+import 'backend.dart';
 import 'library.dart';
 
 /// What happened during one import, for the "Imported 3 songs" message.
@@ -62,6 +63,8 @@ class Importer {
       }
       final dest = target.existsSync() ? _freeName(target) : target;
       try {
+        // Not a half-received song, if a sync happens to be running.
+        Backend.instance.noteImport(p.basename(dest.path));
         // Copy in chunks (a stream) so big files don't fill up the memory.
         final sink = dest.openWrite();
         await sink.addStream(file.readAsByteStream());
