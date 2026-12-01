@@ -57,9 +57,9 @@ class Backend extends ChangeNotifier {
   static const _addedPrefsKey = 'backend_added_paths_v3';
   static const _lastSyncPrefsKey = 'backend_last_synced_at';
   // Format of the backend's music_table.txt that this app's backend writes.
-  // 3: Emiliano's 5b42ec6 (client ids, stats per device). A table written by
-  // an older backend reads as garbage, so it's rebuilt once.
-  static const _tableFormat = 3;
+  // 4: Emiliano's a7e4835 (the header starts with how many ids follow). A
+  // table written by an older backend reads as garbage, so it's rebuilt once.
+  static const _tableFormat = 4;
   static const _tableFormatPrefsKey = 'backend_table_format';
 
   bool available = false;   // true once libbackend.so loaded on this device
@@ -645,13 +645,11 @@ class Backend extends ChangeNotifier {
       final file = File(p.join(baseDir, appFolder, 'music_table.txt'));
       if (!file.existsSync()) return;
       final b = file.readAsBytesSync();
-      // Header: the other devices' ids (4 bytes each), then '\n'.
-      var i = 0, ids = 0;
-      while (i < b.length && b[i] != 10) {
-        i += 4;
-        ids++;
-      }
-      if (i >= b.length) return;
+      // Header: how many ids follow (1), the other devices' ids (4 each), '\n'.
+      if (b.isEmpty) return;
+      final ids = b[0];
+      var i = 1 + 4 * ids;
+      if (i >= b.length || b[i] != 10) return; // not the format we know
       i++;
       final out = BytesBuilder(copy: false)..add(Uint8List.sublistView(b, 0, i));
       // Per song: hash (32), flags (1), our plays and time (4 + 4), plays and
