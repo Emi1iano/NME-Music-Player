@@ -1150,7 +1150,7 @@ const Syncing = struct {
                 {
                     var hash: [32]u8 = undefined;
                     var b = std.crypto.hash.Blake3.init(.{});
-                    var remaining: usize = f_len;
+                    var remaining: usize = @intCast(f_len);
 
                     while (remaining > 0) {
                         const n: usize = @intCast(@min(r.buffer.len, remaining));
