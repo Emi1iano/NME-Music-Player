@@ -15,13 +15,14 @@ const Server = struct {
         rBuf: [64 * 1024]u8 = undefined,
         wBuf: [64 * 1024]u8 = undefined,
         key: []const u8 = undefined,
-        timestamp: Io.Timestamp,
-        stream: net.Stream,
+        timestamp: Io.Timestamp = undefined,
+        stream: net.Stream= undefined,
         reader: net.Stream.Reader = undefined,
         writer: net.Stream.Writer = undefined,
+        r: *Io.Reader = undefined,
+        w: *Io.Writer = undefined,
         future: Io.Future(void) = undefined,
         did_they_respond: Io.Event = .unset,
-        done: Io.Event = .unset,
     };
     const Pair = struct {
         // streams: [2]net.Stream = undefined,
@@ -29,6 +30,7 @@ const Server = struct {
         ready0: Io.Event = .unset, // client 1 finished init
         paired: Io.Event = .unset, // client 2 finished init and is attached
         finished: std.atomic.Value(u8) = .init(0),
+        done: Io.Event = .unset,
 
         fn run(self: *Pair, server: *Server, client: *?Client, me: u1) void {
             const io = server.io;
@@ -41,6 +43,7 @@ const Server = struct {
             if (self.finished.fetchAdd(1, .acq_rel) == 1) {
                 self.clients[0].stream.close(io);
                 self.clients[1].stream.close(io);
+                self.done.set(io);
             }
         }
 
@@ -48,8 +51,7 @@ const Server = struct {
             const other = 1 - me;
             const io = server.io;
             const key = client.*.?.key;
-
-            const r = &self.clients[me].reader.interface;
+            const r = client.*.?.r;
 
             var id: u32 = undefined;
             { // INIT CLIENT ID
@@ -85,7 +87,7 @@ const Server = struct {
                 self.paired.set(io);
             }
 
-            const w = &self.clients[other].writer.interface;
+            const w = self.clients[other].w;
             while (true) {
                 _ = r.stream(w, .unlimited) catch |err| {
                     const reason = if (err == error.EndOfStream) "finished" else "stopped";
@@ -124,11 +126,16 @@ const Server = struct {
                 } else {
                     std.debug.print("Capacity full\n", .{});
                     stream.close(io);
+                    self.lock.unlock(io);
                     continue;
                 };
-                client.* = .{ .stream = stream, .timestamp = Io.Timestamp.now(io, .awake) };
+                client.* = .{};
+                client.*.?.stream = stream;
+                client.*.?.timestamp = Io.Timestamp.now(io, .awake);
                 client.*.?.reader = stream.reader(io, &client.*.?.rBuf);
                 client.*.?.writer = stream.writer(io, &client.*.?.wBuf);
+                client.*.?.r = &client.*.?.reader.interface;
+                client.*.?.w = &client.*.?.writer.interface;
                 client.*.?.future = io.concurrent(resolveClient, .{ self, client }) catch |err| {
                     std.debug.print("Error starting client: {t}\n", .{err});
                     stream.close(io);
@@ -199,7 +206,7 @@ const Server = struct {
             pair.clients[1] = &client.*.?;
             self.lock.unlock(io);
             pair.run(self, client, @as(u1, 1));
-            io.sleep(.fromSeconds(1), .awake) catch {};
+            pair.done.waitUncancelable(io);
             client.* = null;
             _ = self.updateClientsRemove(key);
         } else {
@@ -208,7 +215,7 @@ const Server = struct {
             c.value_ptr.* = &pair;
             self.lock.unlock(io);
             pair.run(self, client, @as(u1, 0));
-            io.sleep(.fromSeconds(1), .awake) catch {};
+            pair.done.waitUncancelable(io);
             client.* = null;
         }
     }
