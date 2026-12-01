@@ -124,15 +124,13 @@ const FileManager = struct {
             // reading header
             var idx: usize = 0;
             {
-                while (true) {
-                    const byte = r.peekByte() catch break;
-                    if (byte == '\n') {
-                        r.toss(1);
-                        break;
-                    }
+                const n = r.takeByte() catch return;
+                for (0..n) |_| {
                     self.header[idx] = try r.takeInt(u32, .little);
                     idx += 1;
                 }
+                // for \n
+                r.toss(1);
             }
             while (true) {
                 r.readSliceAll(&hash_buf) catch break;
@@ -168,6 +166,12 @@ const FileManager = struct {
             var writer = self.file.writer(self.io, &buf);
             const w = &writer.interface;
             {
+                var count: u8 = 0;
+                for (self.header) |x| {
+                    if (x == null) break;
+                    count += 1;
+                }
+                try w.writeByte(count);
                 for (self.header) |x| {
                     if (x == null) break;
                     try w.writeInt(u32, x.?, .little);
