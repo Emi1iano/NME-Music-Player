@@ -91,20 +91,26 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Songs played on the other devices, and the time they listened.
-  int get otherDevicePlays => otherPlays.values.fold(0, (a, b) => a + b);
-  String get listenedElsewhere {
-    final t = otherSecs.values.fold(0, (a, b) => a + b);
-    return '${t ~/ 3600}h ${(t % 3600) ~/ 60}m';
-  }
+  // Totals cover the songs in the library, song by song: those are the numbers
+  // the other devices get, so every device adds up to the same totals.
+  int _sum(Map<String, int> m) => library.fold(0, (a, s) => a + (m[s.path] ?? 0));
 
-  /// Top 10 by plays on all devices together.
-  List<({String path, int here, int other})> get topAll {
-    final paths = {...counts.keys, ...otherPlays.keys};
-    final rows = [
-      for (final p in paths) (path: p, here: counts[p] ?? 0, other: otherPlays[p] ?? 0)
-    ]..sort((a, b) => (b.here + b.other).compareTo(a.here + a.other));
-    return rows.where((r) => r.here + r.other > 0).take(10).toList();
+  /// Songs played on the other devices, and the time they listened.
+  int get otherDevicePlays => _sum(otherPlays);
+  String get listenedElsewhere => formatTime(_sum(otherSecs));
+
+  /// A song's plays and listening seconds on all devices together.
+  int playsOf(String path) => (counts[path] ?? 0) + (otherPlays[path] ?? 0);
+  int secondsOf(String path) => (songSecs[path] ?? 0) + (otherSecs[path] ?? 0);
+
+  /// Top 10 songs on all devices together: most plays, then most time.
+  List<Song> get topAll {
+    final rows = library.where((s) => playsOf(s.path) > 0 || secondsOf(s.path) > 0).toList()
+      ..sort((a, b) {
+        final c = playsOf(b.path).compareTo(playsOf(a.path));
+        return c != 0 ? c : secondsOf(b.path).compareTo(secondsOf(a.path));
+      });
+    return rows.take(10).toList();
   }
 
   /// Changes (deletes, removals, renames) waiting for the next sync.
@@ -155,14 +161,15 @@ class Store extends ChangeNotifier {
   }
 
   // ---- stats
-  int get plays => counts.values.fold(0, (a, b) => a + b);
-  String get listened => _hm(totalSecs);
+  int get plays => _sum(counts);
+  String get listened => formatTime(_sum(songSecs));
 
   /// Totals over this PC and the other devices.
   int get allPlays => plays + otherDevicePlays;
-  String get allListened => _hm(totalSecs + otherSecs.values.fold(0, (a, b) => a + b));
+  String get allListened => formatTime(_sum(songSecs) + _sum(otherSecs));
   bool get hasOtherStats => otherPlays.isNotEmpty || otherSecs.isNotEmpty;
-  static String _hm(int t) => '${t ~/ 3600}h ${(t % 3600) ~/ 60}m';
+  static String formatTime(int t) =>
+      t < 3600 ? '${t ~/ 60}m ${t % 60}s' : '${t ~/ 3600}h ${(t % 3600) ~/ 60}m';
   List<MapEntry<String, int>> get top10 =>
       (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(10).toList();
   Song songByPath(String path) =>
@@ -173,7 +180,7 @@ class Store extends ChangeNotifier {
   Duration get duration => _audio.duration;
 
   /// Plays [s]; [queue] is what follows it (defaults to the whole library).
-  /// A play only counts once at least half the song has really been heard.
+  /// A play only counts once enough of it has really been heard (see [_tick]).
   void play(Song s, {List<Song>? queue}) {
     this.queue = queue ?? List.of(library);
     playing = s;
@@ -191,7 +198,8 @@ class Store extends ChangeNotifier {
   }
 
   /// Once a second: counts time that was actually played (not paused, not
-  /// skipped over with the slider) and counts the play at the halfway point.
+  /// skipped over with the slider) and counts one play after 30 seconds, or half
+  /// of a song shorter than a minute (the same rule as the phone app).
   void _tick() {
     if (paused || ended || !_audio.playing) return;
     totalSecs++;
@@ -200,7 +208,7 @@ class Store extends ChangeNotifier {
     if (heard != null) songSecs[heard] = (songSecs[heard] ?? 0) + 1;
     final total = _audio.duration.inMilliseconds / 1000;
     final song = playing;
-    if (!_counted && song != null && total > 0 && _heardSecs >= total / 2) {
+    if (!_counted && song != null && total > 0 && _heardSecs >= (total < 60 ? total / 2 : 30)) {
       _counted = true;
       counts[song.path] = (counts[song.path] ?? 0) + 1;
       _save();

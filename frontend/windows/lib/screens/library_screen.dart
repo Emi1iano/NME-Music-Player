@@ -132,9 +132,7 @@ class LibraryScreen extends StatelessWidget {
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(song.title, style: TextStyle(fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
-                  subtitle: Text(
-                      '${s.counts[song.path] ?? 0} plays'
-                      '${(s.otherPlays[song.path] ?? 0) > 0 ? ' - ${s.otherPlays[song.path]} on other devices' : ''}',
+                  subtitle: Text('${s.playsOf(song.path)} plays - ${Store.formatTime(s.secondsOf(song.path))} listened',
                       style: const TextStyle(fontSize: 12)),
                   leading: CircleAvatar(
                     backgroundColor: on ? c.pal.accent : c.pal.field,

@@ -54,10 +54,8 @@ class StatsScreen extends StatelessWidget {
                           width: 28,
                           child: Text('${i + 1}', style: TextStyle(color: c.pal.accent, fontWeight: FontWeight.w700)),
                         ),
-                        Expanded(child: Text(s.songByPath(top[i].path).title, overflow: TextOverflow.ellipsis)),
-                        Text(top[i].other > 0
-                            ? '${top[i].here + top[i].other} plays (${top[i].here} here, ${top[i].other} elsewhere)'
-                            : '${top[i].here} plays'),
+                        Expanded(child: Text(top[i].title, overflow: TextOverflow.ellipsis)),
+                        Text('${s.playsOf(top[i].path)} plays - ${Store.formatTime(s.secondsOf(top[i].path))}'),
                       ]),
                     ),
                 ]),
