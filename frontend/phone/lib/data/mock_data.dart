@@ -16,8 +16,18 @@ class MockData {
   ];
 
   static final List<Album> albums = [
-    Album(id: 'alb_1', title: 'First Draft', artistId: 'art_1', releaseYear: 2026),
-    Album(id: 'alb_2', title: 'UDP Beats', artistId: 'art_2', releaseYear: 2026),
+    Album(
+      id: 'alb_1',
+      title: 'First Draft',
+      artistId: 'art_1',
+      releaseYear: 2026,
+    ),
+    Album(
+      id: 'alb_2',
+      title: 'UDP Beats',
+      artistId: 'art_2',
+      releaseYear: 2026,
+    ),
   ];
 
   static final List<Track> tracks = [
@@ -48,13 +58,13 @@ class MockData {
   // Map pairing each trackId with its respective stats
   static final Map<String, PlaybackStats> stats = {
     'trk_1': PlaybackStats(
-      trackId: 'trk_1', 
-      playCount: 14, 
+      trackId: 'trk_1',
+      playCount: 14,
       lastPlayed: DateTime.now(),
     ),
     'trk_2': PlaybackStats(
-      trackId: 'trk_2', 
-      playCount: 3, 
+      trackId: 'trk_2',
+      playCount: 3,
       lastPlayed: DateTime.now().subtract(const Duration(hours: 5)),
     ),
   };

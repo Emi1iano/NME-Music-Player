@@ -9,9 +9,9 @@ import 'library.dart';
 
 /// What happened during one import, for the "Imported 3 songs" message.
 class ImportResult {
-  final int imported;   // new songs copied into the Music folder
-  final int skipped;    // already in the library, or not an audio file
-  final int failed;     // couldn't be copied (see the debug log)
+  final int imported; // new songs copied into the Music folder
+  final int skipped; // already in the library, or not an audio file
+  final int failed; // couldn't be copied (see the debug log)
 
   const ImportResult(this.imported, this.skipped, this.failed);
 
@@ -27,7 +27,9 @@ class Importer {
   /// Opens the phone's file picker, copies the chosen songs, then rescans.
   /// [onCopyStart] is called with the number of picked files once copying
   /// begins (the UI uses it to show a spinner).
-  static Future<ImportResult> pickAndImport({void Function(int count)? onCopyStart}) async {
+  static Future<ImportResult> pickAndImport({
+    void Function(int count)? onCopyStart,
+  }) async {
     final List<PlatformFile> picked;
     try {
       // FileType.custom + extensions (instead of FileType.audio) so formats
@@ -77,7 +79,9 @@ class Importer {
       }
     }
 
-    AppLog.instance.info('Import: $imported new, $skipped skipped, $failed failed');
+    AppLog.instance.info(
+      'Import: $imported new, $skipped skipped, $failed failed',
+    );
     if (imported > 0) await Library.instance.scan(); // show the new songs
     return ImportResult(imported, skipped, failed);
   }
@@ -87,7 +91,7 @@ class Importer {
     final dir = p.dirname(taken.path);
     final base = p.basenameWithoutExtension(taken.path);
     final ext = p.extension(taken.path);
-    for (var n = 2;; n++) {
+    for (var n = 2; ; n++) {
       final candidate = File(p.join(dir, '$base ($n)$ext'));
       if (!candidate.existsSync()) return candidate;
     }

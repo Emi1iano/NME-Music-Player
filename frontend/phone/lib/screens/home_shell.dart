@@ -26,35 +26,53 @@ class _HomeShellState extends State<HomeShell> {
       extendBody: Appearance.instance.glass,
       // IndexedStack keeps all four tabs alive and only shows one, so each tab
       // remembers its scroll position and search text when you switch away.
-      body: withGlassGlow(IndexedStack(
-        index: _tab,
-        children: const [
-          SongsScreen(),
-          AlbumsScreen(),
-          ArtistsScreen(),
-          PlaylistsScreen(),
-        ],
-      )),
+      body: withGlassGlow(
+        IndexedStack(
+          index: _tab,
+          children: const [
+            SongsScreen(),
+            AlbumsScreen(),
+            ArtistsScreen(),
+            PlaylistsScreen(),
+          ],
+        ),
+      ),
       // Bottom area = mini player (only visible while a song is loaded)
       // stacked on top of the tab bar. In Glass style both float as rounded
       // frosted shapes, Apple Music style.
-      bottomNavigationBar: Appearance.instance.glass ? _floatingBars() : Frosted(child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const MiniPlayer(),
-          NavigationBar(
-            selectedIndex: _tab,
-            // setState() tells Flutter to rebuild this widget with the new tab.
-            onDestinationSelected: (i) => setState(() => _tab = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.music_note_rounded), label: 'Songs'),
-              NavigationDestination(icon: Icon(Icons.album_rounded), label: 'Albums'),
-              NavigationDestination(icon: Icon(Icons.mic_rounded), label: 'Artists'),
-              NavigationDestination(icon: Icon(Icons.queue_music_rounded), label: 'Playlists'),
-            ],
-          ),
-        ],
-      )),
+      bottomNavigationBar: Appearance.instance.glass
+          ? _floatingBars()
+          : Frosted(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const MiniPlayer(),
+                  NavigationBar(
+                    selectedIndex: _tab,
+                    // setState() tells Flutter to rebuild this widget with the new tab.
+                    onDestinationSelected: (i) => setState(() => _tab = i),
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.music_note_rounded),
+                        label: 'Songs',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.album_rounded),
+                        label: 'Albums',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.mic_rounded),
+                        label: 'Artists',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.queue_music_rounded),
+                        label: 'Playlists',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -64,24 +82,40 @@ class _HomeShellState extends State<HomeShell> {
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const MiniPlayer(),
-        GlassPill(
-          radius: 32,
-          child: NavigationBar(
-            height: 64,
-            backgroundColor: Colors.transparent, // the pill provides the glass
-            selectedIndex: _tab,
-            onDestinationSelected: (i) => setState(() => _tab = i),
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.music_note_rounded), label: 'Songs'),
-              NavigationDestination(icon: Icon(Icons.album_rounded), label: 'Albums'),
-              NavigationDestination(icon: Icon(Icons.mic_rounded), label: 'Artists'),
-              NavigationDestination(icon: Icon(Icons.queue_music_rounded), label: 'Playlists'),
-            ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MiniPlayer(),
+          GlassPill(
+            radius: 32,
+            child: NavigationBar(
+              height: 64,
+              backgroundColor:
+                  Colors.transparent, // the pill provides the glass
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.music_note_rounded),
+                  label: 'Songs',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.album_rounded),
+                  label: 'Albums',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.mic_rounded),
+                  label: 'Artists',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.queue_music_rounded),
+                  label: 'Playlists',
+                ),
+              ],
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }

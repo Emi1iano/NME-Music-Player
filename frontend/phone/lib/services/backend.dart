@@ -22,14 +22,14 @@ typedef _ClientApiDart = int Function(Pointer<Utf8> command);
 
 /// Where a sync is at, for the Sync panel.
 enum SyncState {
-  idle,        // not started this session
-  connecting,  // key sent to the server, waiting for another device
-  paired,      // connected to the other device (directly or via the server)
-  cancelling,  // Cancel pressed: asking the backend to stop
-  cancelled,   // stopped by Cancel
-  noPartner,   // the server found no device with this key in time (it waits 20 s)
-  finished,    // the backend's sync returned 0
-  failed,      // the backend's sync returned an error
+  idle, // not started this session
+  connecting, // key sent to the server, waiting for another device
+  paired, // connected to the other device (directly or via the server)
+  cancelling, // Cancel pressed: asking the backend to stop
+  cancelled, // stopped by Cancel
+  noPartner, // the server found no device with this key in time (it waits 20 s)
+  finished, // the backend's sync returned 0
+  failed, // the backend's sync returned an error
 }
 
 /// The bridge between the Flutter app and the Zig backend (libbackend.so).
@@ -66,14 +66,15 @@ class Backend extends ChangeNotifier {
   // (see _pushStats), so a sync only sends the songs played since.
   static const _pushedStatsPrefsKey = 'backend_pushed_stats';
 
-  bool available = false;   // true once libbackend.so loaded on this device
+  bool available = false; // true once libbackend.so loaded on this device
   String? unavailableReason;
-  late String baseDir;      // the backend's working folder
-  String? key;              // this device's sync key, once known
-  Set<String> added = {};   // song paths already sent to the backend with `add`
-  int pendingChanges = 0;   // lines in the backend's changes.txt: what the next sync sends
-  DateTime? lastSyncedAt;   // when a sync with another device last completed
-  String? deleteProblem;    // why the last delete was refused, for the screen
+  late String baseDir; // the backend's working folder
+  String? key; // this device's sync key, once known
+  Set<String> added = {}; // song paths already sent to the backend with `add`
+  int pendingChanges =
+      0; // lines in the backend's changes.txt: what the next sync sends
+  DateTime? lastSyncedAt; // when a sync with another device last completed
+  String? deleteProblem; // why the last delete was refused, for the screen
 
   // Calls go through this chain so only one runs at a time (the backend
   // shares files between commands, so two at once could corrupt them).
@@ -88,7 +89,8 @@ class Backend extends ChangeNotifier {
   static const chatMode = false;
 
   /// Where the backend keeps songs, for a given data folder.
-  static String musicFolderIn(String baseDir) => p.join(baseDir, appFolder, 'music');
+  static String musicFolderIn(String baseDir) =>
+      p.join(baseDir, appFolder, 'music');
 
   String get musicPath => musicFolderIn(baseDir);
 
@@ -103,10 +105,10 @@ class Backend extends ChangeNotifier {
   // Where the backend keeps the key, and where older backends kept it.
   File get _keyFile => File(p.join(baseDir, appFolder, 'key.txt'));
   List<File> get _olderKeyFiles => [
-        File(p.join(baseDir, 'testing', 'app', 'key.txt')),
-        File(p.join(baseDir, 'app', 'key.txt')),
-        File(p.join(baseDir, 'app', 'cache', 'key.txt')),
-      ];
+    File(p.join(baseDir, 'testing', 'app', 'key.txt')),
+    File(p.join(baseDir, 'app', 'key.txt')),
+    File(p.join(baseDir, 'app', 'cache', 'key.txt')),
+  ];
 
   /// A song's full path, which the backend's commands need.
   String _absolute(String trackPath) => p.join(musicPath, trackPath);
@@ -122,13 +124,17 @@ class Backend extends ChangeNotifier {
 
     if (!Platform.isAndroid) {
       // Only Android libraries are built so far.
-      unavailableReason = 'The backend library is only built for Android so far.';
-      AppLog.instance.info('Backend: not available on ${Platform.operatingSystem}');
+      unavailableReason =
+          'The backend library is only built for Android so far.';
+      AppLog.instance.info(
+        'Backend: not available on ${Platform.operatingSystem}',
+      );
       notifyListeners();
       return;
     }
     try {
-      DynamicLibrary.open(_libName).lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+      DynamicLibrary.open(_libName)
+          .lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
       available = true;
     } catch (e, st) {
       unavailableReason = 'Could not load $_libName: $e';
@@ -152,7 +158,9 @@ class Backend extends ChangeNotifier {
           final text = (await old.readAsString()).trim();
           if (RegExp(r'^\d{8}$').hasMatch(text)) {
             await _writeKey(text);
-            AppLog.instance.info('Backend: kept the existing sync key for the new backend');
+            AppLog.instance.info(
+              'Backend: kept the existing sync key for the new backend',
+            );
             break;
           }
         } catch (_) {
@@ -166,11 +174,15 @@ class Backend extends ChangeNotifier {
     // new client backend", api.zig). Song files, the key and changes that
     // still have to be synced are kept.
     if ((prefs.getInt(_tableFormatPrefsKey) ?? 0) < _tableFormat) {
-      AppLog.instance.info('Backend: rebuilding the song table for the new backend format');
+      AppLog.instance.info(
+        'Backend: rebuilding the song table for the new backend format',
+      );
       if (await _run('update backend') == 0) {
         added.clear(); // the next library scan adds anything it missed
         await _saveAdded();
-        await prefs.remove(_pushedStatsPrefsKey); // the new table has no stats yet
+        await prefs.remove(
+          _pushedStatsPrefsKey,
+        ); // the new table has no stats yet
         await prefs.setInt(_tableFormatPrefsKey, _tableFormat);
       }
     }
@@ -210,24 +222,34 @@ class Backend extends ChangeNotifier {
   /// really has the new name afterwards, so the app never moves a song's
   /// stats to a name that doesn't exist.
   Future<bool> rename(String trackPath, String newName) async {
-    if (!_checkArg(trackPath, 'rename') || !_checkArg(newName, 'rename')) return false;
+    if (!_checkArg(trackPath, 'rename') || !_checkArg(newName, 'rename'))
+      return false;
     if (newName.contains('/') || newName.contains(r'\')) {
-      AppLog.instance.warning('Backend: new name "$newName" must not contain a folder');
+      AppLog.instance.warning(
+        'Backend: new name "$newName" must not contain a folder',
+      );
       return false;
     }
-    final code = await _run('rename ${_quote(_absolute(trackPath))} ${_quote(newName)}');
+    final code = await _run(
+      'rename ${_quote(_absolute(trackPath))} ${_quote(newName)}',
+    );
     final folder = p.posix.dirname(trackPath);
     final newPath = folder == '.' ? newName : '$folder/$newName';
-    final moved = File(p.join(musicPath, newPath)).existsSync() &&
+    final moved =
+        File(p.join(musicPath, newPath)).existsSync() &&
         !File(p.join(musicPath, trackPath)).existsSync();
     if (!moved) {
-      AppLog.instance.warning('Backend: rename "$trackPath" -> "$newName" did not rename '
-          'the file (code $code)');
+      AppLog.instance.warning(
+        'Backend: rename "$trackPath" -> "$newName" did not rename '
+        'the file (code $code)',
+      );
       return false;
     }
     if (code != 0) {
-      AppLog.instance.warning('Backend: rename "$trackPath" -> "$newName" done, but the '
-          'backend reported an error afterwards (code $code)');
+      AppLog.instance.warning(
+        'Backend: rename "$trackPath" -> "$newName" done, but the '
+        'backend reported an error afterwards (code $code)',
+      );
     }
     if (added.remove(trackPath)) {
       added.add(newPath);
@@ -259,24 +281,34 @@ class Backend extends ChangeNotifier {
     final path = _quote(_absolute(trackPath));
     var (code, said) = await _runAndRead('delete $path');
     if (code == 0 && _says(said, 'Song not found in table')) {
-      AppLog.instance.warning('Backend: "$trackPath" was not in its song table; adding it so '
-          'the delete reaches the other device');
-      if (await _run('add $path') == 0) (code, said) = await _runAndRead('delete $path');
+      AppLog.instance.warning(
+        'Backend: "$trackPath" was not in its song table; adding it so '
+        'the delete reaches the other device',
+      );
+      if (await _run('add $path') == 0)
+        (code, said) = await _runAndRead('delete $path');
     }
     if (code != 0) {
-      AppLog.instance.warning('Backend: delete "$trackPath" failed (code $code)');
+      AppLog.instance.warning(
+        'Backend: delete "$trackPath" failed (code $code)',
+      );
       deleteProblem = 'Delete failed. See Settings → Debug log';
       return false;
     }
     if (_says(said, 'Only one action allowed')) {
-      AppLog.instance.warning('Backend: "$trackPath" already has a change waiting to sync; '
-          'delete refused');
-      deleteProblem = 'This song has a rename waiting to sync. Sync first, then delete it.';
+      AppLog.instance.warning(
+        'Backend: "$trackPath" already has a change waiting to sync; '
+        'delete refused',
+      );
+      deleteProblem =
+          'This song has a rename waiting to sync. Sync first, then delete it.';
       return false;
     }
     if (_says(said, 'Song not found in table')) {
-      AppLog.instance.warning('Backend: "$trackPath" is still not in its song table; '
-          'deleting it on this device only');
+      AppLog.instance.warning(
+        'Backend: "$trackPath" is still not in its song table; '
+        'deleting it on this device only',
+      );
     }
     // The backend deletes the file itself; this covers the cases it skipped.
     final file = File(p.join(musicPath, trackPath));
@@ -311,7 +343,9 @@ class Backend extends ChangeNotifier {
     await _saveAdded();
     await (await SharedPreferences.getInstance()).remove(_pushedStatsPrefsKey);
     _refreshPending();
-    AppLog.instance.info('Backend: sync data reset (song table, changes, music folders)');
+    AppLog.instance.info(
+      'Backend: sync data reset (song table, changes, music folders)',
+    );
     notifyListeners();
     return true;
   }
@@ -352,18 +386,19 @@ class Backend extends ChangeNotifier {
   final List<String> syncLines = []; // the backend's messages during this sync
   // What this sync has done so far (shown in the Sync panel).
   int songsReceived = 0;
-  final List<String> receivedSongs = []; // file names, in the order they arrived
-  int? otherDeviceSongs;             // songs the other device has ("Hashes Recieved: N")
-  String? syncError;                 // why the last sync failed, in plain words
+  final List<String> receivedSongs =
+      []; // file names, in the order they arrived
+  int? otherDeviceSongs; // songs the other device has ("Hashes Recieved: N")
+  String? syncError; // why the last sync failed, in plain words
 
-  bool _serverDown = false;          // the backend printed "Server down"
-  bool _receiveFailed = false;       // the backend printed "Error recieving"
-  bool _timedOut = false;            // cancelled by [partnerTimeout], not the user
-  bool _sawWaiting = false;          // "Waiting for other client" already logged once
-  bool _wakeFailed = false;          // Cancel couldn't wake the waiting backend
-  int _syncRun = 0;                  // which sync is current (see _abandonSync)
+  bool _serverDown = false; // the backend printed "Server down"
+  bool _receiveFailed = false; // the backend printed "Error recieving"
+  bool _timedOut = false; // cancelled by [partnerTimeout], not the user
+  bool _sawWaiting = false; // "Waiting for other client" already logged once
+  bool _wakeFailed = false; // Cancel couldn't wake the waiting backend
+  int _syncRun = 0; // which sync is current (see _abandonSync)
   final Set<String> _importedDuringSync = {}; // file names, see [noteImport]
-  Timer? _rescanSoon;                // rescans shortly after songs arrive
+  Timer? _rescanSoon; // rescans shortly after songs arrive
   Timer? _syncPoll;
   Timer? _cancelTimer;
 
@@ -391,7 +426,8 @@ class Backend extends ChangeNotifier {
     songsReceived = 0;
     otherDeviceSongs = null;
     syncError = null;
-    _serverDown = _receiveFailed = _timedOut = _sawWaiting = _wakeFailed = false;
+    _serverDown = _receiveFailed = _timedOut = _sawWaiting = _wakeFailed =
+        false;
     _importedDuringSync.clear();
     final run = ++_syncRun;
     syncStartedAt = DateTime.now();
@@ -417,7 +453,8 @@ class Backend extends ChangeNotifier {
         AppLog.instance.info('Backend: sync cancelled');
       } else if (_serverDown) {
         syncState = SyncState.failed;
-        syncError = "Couldn't reach the sync server. Ask Emiliano if it's running.";
+        syncError =
+            "Couldn't reach the sync server. Ask Emiliano if it's running.";
       } else if (code != 0 || _receiveFailed) {
         syncState = SyncState.failed;
         syncError ??= 'Sync stopped with an error (see Debug log)';
@@ -431,8 +468,14 @@ class Backend extends ChangeNotifier {
         _saveAdded();
         lastSyncedAt = DateTime.now();
         SharedPreferences.getInstance().then(
-            (prefs) => prefs.setInt(_lastSyncPrefsKey, lastSyncedAt!.millisecondsSinceEpoch));
-        AppLog.instance.info('Backend: sync complete (received $songsReceived)');
+          (prefs) => prefs.setInt(
+            _lastSyncPrefsKey,
+            lastSyncedAt!.millisecondsSinceEpoch,
+          ),
+        );
+        AppLog.instance.info(
+          'Backend: sync complete (received $songsReceived)',
+        );
         Appearance.instance.vibrate();
       }
       _refreshPending();
@@ -446,8 +489,12 @@ class Backend extends ChangeNotifier {
       notifyListeners();
     });
     try {
-      await Isolate.spawn(_syncEntry, (command, done.sendPort),
-          onError: done.sendPort, debugName: 'backend-sync');
+      await Isolate.spawn(
+        _syncEntry,
+        (command, done.sendPort),
+        onError: done.sendPort,
+        debugName: 'backend-sync',
+      );
     } catch (e, st) {
       done.close();
       AppLog.instance.error('Backend: could not start sync', e, st);
@@ -479,7 +526,8 @@ class Backend extends ChangeNotifier {
     final lines = _logBackendOutput();
     if (lines.isEmpty) return;
     syncLines.addAll(lines);
-    if (syncLines.length > 200) syncLines.removeRange(0, syncLines.length - 200);
+    if (syncLines.length > 200)
+      syncLines.removeRange(0, syncLines.length - 200);
     for (final line in lines) {
       if (line.startsWith('Server down')) {
         _serverDown = true;
@@ -500,13 +548,15 @@ class Backend extends ChangeNotifier {
           onSongReceived?.call(name);
         }
         _filesChanged();
-      } else if (line.startsWith('Error recieving') && syncState == SyncState.connecting) {
+      } else if (line.startsWith('Error recieving') &&
+          syncState == SyncState.connecting) {
         // The server hung up before pairing us. The backend would now wait
         // forever (its receiving side is gone).
         syncError = 'The sync server dropped the connection. Tap Sync now to try again.';
         _abandonSync(SyncState.failed);
         return;
-      } else if (line.startsWith('Error recieving') && syncState != SyncState.cancelling) {
+      } else if (line.startsWith('Error recieving') &&
+          syncState != SyncState.cancelling) {
         _receiveFailed = true;
         syncError = 'The connection dropped while receiving songs. Sync again to get the rest.';
       }
@@ -518,7 +568,10 @@ class Backend extends ChangeNotifier {
   /// songs in a row only cause one rescan).
   void _filesChanged() {
     _rescanSoon?.cancel();
-    _rescanSoon = Timer(const Duration(seconds: 2), () => onFilesChanged?.call());
+    _rescanSoon = Timer(
+      const Duration(seconds: 2),
+      () => onFilesChanged?.call(),
+    );
   }
 
   /// The user imported [name] into the Music folder (called by Importer).
@@ -538,11 +591,14 @@ class Backend extends ChangeNotifier {
       for (final file in Directory(musicPath).listSync().whereType<File>()) {
         final name = p.basename(file.path);
         if (name.startsWith('.') || name.endsWith('.incomplete')) continue;
-        if (receivedSongs.contains(name) || _importedDuringSync.contains(name)) continue;
+        if (receivedSongs.contains(name) || _importedDuringSync.contains(name))
+          continue;
         // Written since this sync started (a rename keeps the old time).
         if (file.lastModifiedSync().isBefore(started)) continue;
         file.renameSync('${file.path}.incomplete');
-        AppLog.instance.warning('Backend: "$name" was cut off, set aside as incomplete');
+        AppLog.instance.warning(
+          'Backend: "$name" was cut off, set aside as incomplete',
+        );
       }
     } catch (e) {
       AppLog.instance.warning('Backend: could not check for cut-off songs', e);
@@ -554,8 +610,10 @@ class Backend extends ChangeNotifier {
     final started = syncStartedAt;
     if (syncState != SyncState.connecting || started == null) return;
     if (DateTime.now().difference(started) < partnerTimeout) return;
-    AppLog.instance.info('Backend: no other device joined within '
-        '${partnerTimeout.inSeconds} s');
+    AppLog.instance.info(
+      'Backend: no other device joined within '
+      '${partnerTimeout.inSeconds} s',
+    );
     _timedOut = true;
     cancelSync();
   }
@@ -638,8 +696,11 @@ class Backend extends ChangeNotifier {
     if (k == null) return;
     Socket? socket;
     try {
-      socket = await Socket.connect(_serverHost, _serverPort,
-          timeout: const Duration(seconds: 5));
+      socket = await Socket.connect(
+        _serverHost,
+        _serverPort,
+        timeout: const Duration(seconds: 5),
+      );
       final input = _SocketReader(socket);
       socket.add([k.length, ...k.codeUnits]);
       await socket.flush();
@@ -665,7 +726,9 @@ class Backend extends ChangeNotifier {
       await socket.flush();
       await socket.close();
       AppLog.instance.info('Backend: released the waiting sync');
-      await Future<void>.delayed(const Duration(seconds: 1)); // let it read that
+      await Future<void>.delayed(
+        const Duration(seconds: 1),
+      ); // let it read that
     } catch (e) {
       _wakeFailed = true;
       AppLog.instance.warning('Backend: could not release the waiting sync', e);
@@ -693,7 +756,8 @@ class Backend extends ChangeNotifier {
       var i = 1 + 4 * ids;
       if (i >= b.length || b[i] != 10) return; // not the format we know
       i++;
-      final out = BytesBuilder(copy: false)..add(Uint8List.sublistView(b, 0, i));
+      final out = BytesBuilder(copy: false)
+        ..add(Uint8List.sublistView(b, 0, i));
       // Per song: hash (32), flags (1), our plays and time (4 + 4), plays and
       // time per other device (8 each), path, '\n'.
       final fixedPart = 41 + 8 * ids;
@@ -704,7 +768,9 @@ class Backend extends ChangeNotifier {
         if (end < 0) return; // not the format we know: leave the file alone
         final path = utf8.decode(b.sublist(start, end), allowMalformed: true);
         final real = path.replaceAll(mark, '');
-        if (real != path && !File(path).existsSync() && File(real).existsSync()) {
+        if (real != path &&
+            !File(path).existsSync() &&
+            File(real).existsSync()) {
           out.add(Uint8List.sublistView(b, i, start));
           out.add(utf8.encode(real));
           out.addByte(10);
@@ -716,9 +782,14 @@ class Backend extends ChangeNotifier {
       }
       if (fixed == 0 || i != b.length) return;
       file.writeAsBytesSync(out.takeBytes(), flush: true);
-      AppLog.instance.info('Backend: fixed $fixed song path(s) containing "$mark"');
+      AppLog.instance.info(
+        'Backend: fixed $fixed song path(s) containing "$mark"',
+      );
     } catch (e) {
-      AppLog.instance.warning('Backend: could not check music_table.txt paths', e);
+      AppLog.instance.warning(
+        'Backend: could not check music_table.txt paths',
+        e,
+      );
     }
   }
 
@@ -751,9 +822,12 @@ class Backend extends ChangeNotifier {
         final end = b.indexOf(10, start);
         if (end < 0) break;
         if (plays > 0 || seconds > 0) {
-          final path = utf8.decode(b.sublist(start, end), allowMalformed: true)
+          final path = utf8
+              .decode(b.sublist(start, end), allowMalformed: true)
               .replaceAll(' (deleted)', '');
-          final id = p.isWithin(musicPath, path) ? p.relative(path, from: musicPath) : p.basename(path);
+          final id = p.isWithin(musicPath, path)
+              ? p.relative(path, from: musicPath)
+              : p.basename(path);
           final before = totals[id] ?? (0, 0);
           totals[id] = (before.$1 + plays, before.$2 + seconds);
         }
@@ -761,14 +835,20 @@ class Backend extends ChangeNotifier {
       }
       Stats.instance.setFromOtherDevices(totals);
       if (totals.isNotEmpty) {
-        AppLog.instance.info('Backend: other devices have listening stats for ${totals.length} song(s)');
+        AppLog.instance.info(
+          'Backend: other devices have listening stats for ${totals.length} song(s)',
+        );
       }
     } catch (e) {
-      AppLog.instance.warning("Backend: could not read the other devices' stats", e);
+      AppLog.instance.warning(
+        "Backend: could not read the other devices' stats",
+        e,
+      );
     }
   }
 
-  static int _u32(Uint8List b) => ByteData.sublistView(b).getUint32(0, Endian.little);
+  static int _u32(Uint8List b) =>
+      ByteData.sublistView(b).getUint32(0, Endian.little);
   static Uint8List _u32Bytes(int v) =>
       (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List();
 
@@ -780,21 +860,28 @@ class Backend extends ChangeNotifier {
     _surviveSigIo(); // the backend is about to interrupt its threads
     try {
       final libc = DynamicLibrary.process();
-      final getpeername = libc.lookupFunction<
-          Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
-          int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('getpeername');
-      final getsockname = libc.lookupFunction<
-          Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
-          int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('getsockname');
-      final shutdown = libc.lookupFunction<Int32 Function(Int32, Int32),
-          int Function(int, int)>('shutdown');
+      final getpeername = libc
+          .lookupFunction<
+            Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
+            int Function(int, Pointer<Uint8>, Pointer<Uint32>)
+          >('getpeername');
+      final getsockname = libc
+          .lookupFunction<
+            Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
+            int Function(int, Pointer<Uint8>, Pointer<Uint32>)
+          >('getsockname');
+      final shutdown = libc
+          .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+            'shutdown',
+          );
       final addr = malloc<Uint8>(128);
       final len = malloc<Uint32>(1);
       var closed = 0;
       try {
         for (var fd = 3; fd < 1024; fd++) {
           len.value = 128;
-          if (getpeername(fd, addr, len) != 0) continue; // not a connected socket
+          if (getpeername(fd, addr, len) != 0)
+            continue; // not a connected socket
           // sockaddr_in / sockaddr_in6: 2-byte family, then the port (big-endian).
           final family = addr[0] | (addr[1] << 8);
           if (family != 2 && family != 10) continue; // AF_INET, AF_INET6
@@ -814,7 +901,10 @@ class Backend extends ChangeNotifier {
       }
       AppLog.instance.info('Backend: closed $closed sync connection(s)');
     } catch (e) {
-      AppLog.instance.warning('Backend: could not close the sync connection', e);
+      AppLog.instance.warning(
+        'Backend: could not close the sync connection',
+        e,
+      );
     }
   }
 
@@ -841,7 +931,10 @@ class Backend extends ChangeNotifier {
     final fd = _stdinWriteFd;
     if (fd == null) return;
     final write = DynamicLibrary.process()
-        .lookupFunction<IntPtr Function(Int32, Pointer<Uint8>, IntPtr), int Function(int, Pointer<Uint8>, int)>('write');
+        .lookupFunction<
+          IntPtr Function(Int32, Pointer<Uint8>, IntPtr),
+          int Function(int, Pointer<Uint8>, int)
+        >('write');
     final bytes = text.codeUnits;
     final buf = malloc<Uint8>(bytes.length);
     try {
@@ -876,8 +969,10 @@ class Backend extends ChangeNotifier {
         failed++;
       }
     }
-    AppLog.instance.info('Backend: added $ok new song(s)'
-        '${failed > 0 ? ', $failed failed' : ''}');
+    AppLog.instance.info(
+      'Backend: added $ok new song(s)'
+      '${failed > 0 ? ', $failed failed' : ''}',
+    );
     // After the adds, between commands (never while one is running).
     final done = Completer<void>();
     _queue = _queue.then((_) {
@@ -887,8 +982,8 @@ class Backend extends ChangeNotifier {
     await done.future;
   }
 
-  Future<void> _saveAdded() async =>
-      (await SharedPreferences.getInstance()).setStringList(_addedPrefsKey, added.toList());
+  Future<void> _saveAdded() async => (await SharedPreferences.getInstance())
+      .setStringList(_addedPrefsKey, added.toList());
 
   // ---------------------------------------------------------- its key file
 
@@ -938,7 +1033,9 @@ class Backend extends ChangeNotifier {
     // command replaces (and then closes its socket). Running a command during
     // a sync would cut the sync's connection, so wait until it's over.
     if (isSyncing) {
-      AppLog.instance.warning('Backend: "$command" skipped while a sync is running');
+      AppLog.instance.warning(
+        'Backend: "$command" skipped while a sync is running',
+      );
       return Future.value((-1, const <String>[]));
     }
     final result = Completer<(int, List<String>)>();
@@ -959,7 +1056,8 @@ class Backend extends ChangeNotifier {
     return result.future;
   }
 
-  static bool _says(List<String> lines, String text) => lines.any((l) => l.contains(text));
+  static bool _says(List<String> lines, String text) =>
+      lines.any((l) => l.contains(text));
 
   /// Gives the backend this phone's listening stats before a sync, so the
   /// other device gets them: `stat [path] set count [n]` and
@@ -971,38 +1069,55 @@ class Backend extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     var pushed = <String, dynamic>{};
     try {
-      pushed = jsonDecode(prefs.getString(_pushedStatsPrefsKey) ?? '{}') as Map<String, dynamic>;
+      pushed = jsonDecode(
+        prefs.getString(_pushedStatsPrefsKey) ?? '{}',
+      ) as Map<String, dynamic>;
     } catch (_) {}
     var sent = 0, failed = 0;
     for (final s in Stats.instance.mine.toList()) {
       if (s.playCount <= 0 && s.playtimeSeconds <= 0) continue;
       final before = pushed[s.trackId];
-      if (before is List && before.length == 2 &&
-          before[0] == s.playCount && before[1] == s.playtimeSeconds) {
+      if (before is List &&
+          before.length == 2 &&
+          before[0] == s.playCount &&
+          before[1] == s.playtimeSeconds) {
         continue;
       }
-      if (!_checkArg(s.trackId, 'stat') || !File(_absolute(s.trackId)).existsSync()) continue;
+      if (!_checkArg(s.trackId, 'stat') ||
+          !File(_absolute(s.trackId)).existsSync())
+        continue;
       final path = _quote(_absolute(s.trackId));
-      final (c1, said1) = await _runAndRead('stat $path set count ${s.playCount}');
-      final (c2, said2) = await _runAndRead('stat $path set time ${s.playtimeSeconds}');
+      final (c1, said1) = await _runAndRead(
+        'stat $path set count ${s.playCount}',
+      );
+      final (c2, said2) = await _runAndRead(
+        'stat $path set time ${s.playtimeSeconds}',
+      );
       final said = [...said1, ...said2];
-      if (c1 != 0 || c2 != 0 || _says(said, 'not found') || _says(said, 'Invalid')) {
+      if (c1 != 0 ||
+          c2 != 0 ||
+          _says(said, 'not found') ||
+          _says(said, 'Invalid')) {
         failed++;
         continue;
       }
       pushed[s.trackId] = [s.playCount, s.playtimeSeconds];
       sent++;
     }
-    if (sent > 0) await prefs.setString(_pushedStatsPrefsKey, jsonEncode(pushed));
+    if (sent > 0)
+      await prefs.setString(_pushedStatsPrefsKey, jsonEncode(pushed));
     if (sent > 0 || failed > 0) {
-      AppLog.instance.info('Backend: gave it listening stats for $sent song(s)'
-          '${failed > 0 ? ', $failed failed' : ''}');
+      AppLog.instance.info(
+        'Backend: gave it listening stats for $sent song(s)'
+        '${failed > 0 ? ', $failed failed' : ''}',
+      );
     }
   }
 
   // ------------------------------------------------ backend's own messages
 
-  File get _stderrFile => File(p.join(baseDir, 'app', 'cache', 'backend_output.txt'));
+  File get _stderrFile =>
+      File(p.join(baseDir, 'app', 'cache', 'backend_output.txt'));
   int _stderrRead = 0;
 
   /// The backend reports problems with std.debug.print, which goes to
@@ -1012,9 +1127,15 @@ class Backend extends ChangeNotifier {
   void _captureStderr() {
     try {
       final libc = DynamicLibrary.process();
-      final creat = libc.lookupFunction<Int32 Function(Pointer<Utf8>, Uint32),
-          int Function(Pointer<Utf8>, int)>('creat');
-      final dup2 = libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('dup2');
+      final creat = libc
+          .lookupFunction<
+            Int32 Function(Pointer<Utf8>, Uint32),
+            int Function(Pointer<Utf8>, int)
+          >('creat');
+      final dup2 = libc
+          .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+            'dup2',
+          );
       _stderrFile.parent.createSync(recursive: true);
       final path = _stderrFile.path.toNativeUtf8();
       try {
@@ -1081,8 +1202,15 @@ class Backend extends ChangeNotifier {
   void _blockStdin() {
     try {
       final libc = DynamicLibrary.process();
-      final pipe = libc.lookupFunction<Int32 Function(Pointer<Int32>), int Function(Pointer<Int32>)>('pipe');
-      final dup2 = libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('dup2');
+      final pipe = libc
+          .lookupFunction<
+            Int32 Function(Pointer<Int32>),
+            int Function(Pointer<Int32>)
+          >('pipe');
+      final dup2 = libc
+          .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+            'dup2',
+          );
       final fds = malloc<Int32>(2);
       try {
         if (pipe(fds) != 0 || dup2(fds[0], 0) < 0) {
@@ -1113,13 +1241,24 @@ class Backend extends ChangeNotifier {
     const sigIo = 29; // Linux on arm, arm64 and x86_64
     try {
       final libc = DynamicLibrary.process();
-      final doNothing = libc.lookup<NativeFunction<Int32 Function(Int32)>>('abs');
-      final signal = libc.lookupFunction<
-          Pointer<Void> Function(Int32, Pointer<NativeFunction<Int32 Function(Int32)>>),
-          Pointer<Void> Function(
-              int, Pointer<NativeFunction<Int32 Function(Int32)>>)>('signal');
-      final siginterrupt = libc.lookupFunction<Int32 Function(Int32, Int32),
-          int Function(int, int)>('siginterrupt');
+      final doNothing = libc.lookup<NativeFunction<Int32 Function(Int32)>>(
+        'abs',
+      );
+      final signal = libc
+          .lookupFunction<
+            Pointer<Void> Function(
+              Int32,
+              Pointer<NativeFunction<Int32 Function(Int32)>>,
+            ),
+            Pointer<Void> Function(
+              int,
+              Pointer<NativeFunction<Int32 Function(Int32)>>,
+            )
+          >('signal');
+      final siginterrupt = libc
+          .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+            'siginterrupt',
+          );
       signal(sigIo, doNothing);
       siginterrupt(sigIo, 1); // still wakes up a waiting thread
     } catch (e) {
@@ -1136,8 +1275,8 @@ class Backend extends ChangeNotifier {
   /// Runs inside the background isolate: open the library, convert the Dart
   /// string to a C string, call clientAPI, free the C string.
   static int _callNative(String command) {
-    final clientApi =
-        DynamicLibrary.open(_libName).lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+    final clientApi = DynamicLibrary.open(_libName)
+        .lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
     final cString = command.toNativeUtf8();
     try {
       return clientApi(cString);

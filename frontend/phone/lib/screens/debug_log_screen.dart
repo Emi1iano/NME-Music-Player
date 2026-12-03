@@ -14,11 +14,15 @@ class DebugLogScreen extends StatelessWidget {
   Future<void> _share(BuildContext context) async {
     // On iPad the share sheet needs to know where to point its popup.
     final box = context.findRenderObject() as RenderBox?;
-    await SharePlus.instance.share(ShareParams(
-      text: AppLog.instance.export(),
-      subject: 'NME Music debug log',
-      sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
-    ));
+    await SharePlus.instance.share(
+      ShareParams(
+        text: AppLog.instance.export(),
+        subject: 'NME Music debug log',
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
   }
 
   /// Developer tool: type a backend command (add, rename, sync_new_key...)
@@ -27,7 +31,11 @@ class DebugLogScreen extends StatelessWidget {
     final backend = Backend.instance;
     final messenger = ScaffoldMessenger.of(context);
     if (!backend.available) {
-      messenger.showSnackBar(SnackBar(content: Text(backend.unavailableReason ?? 'Backend not loaded')));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(backend.unavailableReason ?? 'Backend not loaded'),
+        ),
+      );
       return;
     }
     final controller = TextEditingController();
@@ -44,14 +52,22 @@ class DebugLogScreen extends StatelessWidget {
           onSubmitted: (v) => Navigator.pop(c, v),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, controller.text), child: const Text('Run')),
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, controller.text),
+            child: const Text('Run'),
+          ),
         ],
       ),
     );
     if (command == null || command.trim().isEmpty) return;
     final code = await backend.runCommand(command);
-    messenger.showSnackBar(SnackBar(content: Text('"$command" → exit code $code')));
+    messenger.showSnackBar(
+      SnackBar(content: Text('"$command" → exit code $code')),
+    );
   }
 
   @override
@@ -101,10 +117,13 @@ class DebugLogScreen extends StatelessWidget {
                 // The last run, e.g. from just before a crash.
                 ExpansionTile(
                   title: Text('Previous run (${log.previousRun.length} lines)'),
-                  subtitle: const Text('Saved from the last time the app was open',
-                      style: TextStyle(color: AppColors.textSecondary)),
+                  subtitle: const Text(
+                    'Saved from the last time the app was open',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
                   children: [
-                    for (final line in log.previousRun) _LogLine(text: line, color: _colorFor(line)),
+                    for (final line in log.previousRun)
+                      _LogLine(text: line, color: _colorFor(line)),
                   ],
                 ),
                 const Divider(),
@@ -119,17 +138,17 @@ class DebugLogScreen extends StatelessWidget {
   }
 
   static Color _levelColor(LogLevel level) => switch (level) {
-        LogLevel.info => AppColors.textSecondary,
-        LogLevel.warning => Colors.amber,
-        LogLevel.error => Colors.redAccent,
-      };
+    LogLevel.info => AppColors.textSecondary,
+    LogLevel.warning => Colors.amber,
+    LogLevel.error => Colors.redAccent,
+  };
 
   // Old lines are plain text, so find the level from the tag in the line.
   static Color _colorFor(String line) => line.contains(' ERROR ')
       ? Colors.redAccent
       : line.contains(' WARN ')
-          ? Colors.amber
-          : AppColors.textSecondary;
+      ? Colors.amber
+      : AppColors.textSecondary;
 }
 
 /// One log line in a monospace font; long-press to select and copy.
@@ -140,10 +159,15 @@ class _LogLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: SelectableText(
-          text,
-          style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: color, height: 1.3),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: SelectableText(
+      text,
+      style: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: 12,
+        color: color,
+        height: 1.3,
+      ),
+    ),
+  );
 }

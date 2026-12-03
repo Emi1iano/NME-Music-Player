@@ -12,10 +12,12 @@ import '../theme.dart';
 /// Puts the glow behind [child] when Glass style is on.
 Widget withGlassGlow(Widget child) {
   if (!Appearance.instance.glass) return child;
-  return Stack(children: [
-    const Positioned.fill(child: GlassGlow()),
-    child,
-  ]);
+  return Stack(
+    children: [
+      const Positioned.fill(child: GlassGlow()),
+      child,
+    ],
+  );
 }
 
 /// The glow: the background color with two large, soft blobs of the accent
@@ -31,22 +33,27 @@ class GlassGlow extends StatelessWidget {
     final hsl = HSLColor.fromColor(accent);
     final second = hsl.withHue((hsl.hue + 50) % 360).toColor();
     Widget blob(Alignment at, Color color, double alpha) => Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: at,
-                radius: 1.1,
-                colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-              ),
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: at,
+            radius: 1.1,
+            colors: [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: 0),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     return ColoredBox(
       color: AppColors.background,
-      child: Stack(children: [
-        blob(const Alignment(-1.0, -0.9), accent, 0.15),
-        blob(const Alignment(1.0, 0.7), second, 0.11),
-      ]),
+      child: Stack(
+        children: [
+          blob(const Alignment(-1.0, -0.9), accent, 0.15),
+          blob(const Alignment(1.0, 0.7), second, 0.11),
+        ],
+      ),
     );
   }
 }

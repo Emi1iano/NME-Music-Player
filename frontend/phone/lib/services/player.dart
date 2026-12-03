@@ -27,9 +27,9 @@ class Player {
   List<Track> _queue = [];
 
   // Listening-stats bookkeeping for the current "listen" of a track.
-  Timer? _ticker;                 // fires once per second
-  int _listenedThisPlay = 0;      // seconds heard since this listen started
-  bool _countedThisPlay = false;  // so one listen only adds ONE to playCount
+  Timer? _ticker; // fires once per second
+  int _listenedThisPlay = 0; // seconds heard since this listen started
+  bool _countedThisPlay = false; // so one listen only adds ONE to playCount
 
   // Sleep timer: pause at [sleepAt], or when the current song ends.
   // ValueNotifiers so Now Playing can show the time left.
@@ -50,7 +50,8 @@ class Player {
     audio.currentIndexStream.distinct().listen((_) => _startNewListen());
     // "End of song" sleep timer: pause when the next song starts.
     audio.positionDiscontinuityStream.listen((d) {
-      if (sleepAfterSong.value && d.reason == PositionDiscontinuityReason.autoAdvance) {
+      if (sleepAfterSong.value &&
+          d.reason == PositionDiscontinuityReason.autoAdvance) {
         audio.pause();
         cancelSleepTimer();
       }
@@ -58,7 +59,8 @@ class Player {
     // "Discontinuity" = the position jumped: the song auto-advanced
     // (including repeat-one looping) or the user seeked back to the start.
     audio.positionDiscontinuityStream.listen((d) {
-      final restarted = d.reason == PositionDiscontinuityReason.seek &&
+      final restarted =
+          d.reason == PositionDiscontinuityReason.seek &&
           d.event.updatePosition < const Duration(seconds: 2) &&
           d.previousEvent.currentIndex == d.event.currentIndex;
       if (d.reason == PositionDiscontinuityReason.autoAdvance || restarted) {
@@ -72,7 +74,11 @@ class Player {
     audio.playbackEventStream.listen(
       (_) {},
       onError: (Object e, StackTrace st) {
-        AppLog.instance.error('Playback error on "${currentTrack?.id ?? 'unknown'}"', e, st);
+        AppLog.instance.error(
+          'Playback error on "${currentTrack?.id ?? 'unknown'}"',
+          e,
+          st,
+        );
       },
     );
   }
@@ -95,14 +101,20 @@ class Player {
 
   /// Loads [tracks] and starts playing at [index].
   /// With [shuffle] and no [index], a random track plays first.
-  Future<void> playTracks(List<Track> tracks, {int? index, bool? shuffle}) async {
+  Future<void> playTracks(
+    List<Track> tracks, {
+    int? index,
+    bool? shuffle,
+  }) async {
     if (tracks.isEmpty) return;
     final useShuffle = shuffle ?? audio.shuffleModeEnabled;
     final start = index ?? (useShuffle ? Random().nextInt(tracks.length) : 0);
 
     _queue = List.of(tracks);
-    AppLog.instance.info('Play "${tracks[start].id}" '
-        '(${tracks.length} in queue${useShuffle ? ', shuffled' : ''})');
+    AppLog.instance.info(
+      'Play "${tracks[start].id}" '
+      '(${tracks.length} in queue${useShuffle ? ', shuffled' : ''})',
+    );
     try {
       await _load(start);
     } catch (e, st) {
@@ -118,10 +130,9 @@ class Player {
 
   /// Hands the whole queue to just_audio, starting at [start].
   Future<void> _load(int start) async {
-    await audio.setAudioSources(
-      [for (final track in _queue) _sourceFor(track)],
-      initialIndex: start,
-    );
+    await audio.setAudioSources([
+      for (final track in _queue) _sourceFor(track),
+    ], initialIndex: start);
   }
 
   /// One song for just_audio. The MediaItem "tag" is the title/artist/art
@@ -135,7 +146,9 @@ class Player {
         title: track.title,
         artist: library.artistName(track.artistId),
         album: library.albumTitle(track.albumId),
-        duration: track.durationSeconds > 0 ? Duration(seconds: track.durationSeconds) : null,
+        duration: track.durationSeconds > 0
+            ? Duration(seconds: track.durationSeconds)
+            : null,
         artUri: track.artworkPath == null ? null : Uri.file(track.artworkPath!),
       ),
     );
@@ -221,7 +234,8 @@ class Player {
   }
 
   /// The big play/pause button.
-  Future<void> togglePlay() async => audio.playing ? audio.pause() : audio.play();
+  Future<void> togglePlay() async =>
+      audio.playing ? audio.pause() : audio.play();
 
   /// Like most players: restart the song if we're past 3 seconds.
   Future<void> previous() async {
@@ -244,10 +258,10 @@ class Player {
 
   /// off → all → one → off
   Future<void> cycleRepeat() => audio.setLoopMode(switch (audio.loopMode) {
-        LoopMode.off => LoopMode.all,
-        LoopMode.all => LoopMode.one,
-        LoopMode.one => LoopMode.off,
-      });
+    LoopMode.off => LoopMode.all,
+    LoopMode.all => LoopMode.one,
+    LoopMode.one => LoopMode.off,
+  });
 
   /// Resets the per-listen counters when a song starts (again).
   void _startNewListen() {

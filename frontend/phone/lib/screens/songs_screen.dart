@@ -25,8 +25,9 @@ class SongsScreen extends StatefulWidget {
 class _SongsScreenState extends State<SongsScreen> {
   final _search = TextEditingController(); // holds the search box text
   String _query = '';
-  final _scroll = ScrollController();      // the song list (for the A–Z scroller)
-  final _headerKey = GlobalKey();          // the "Recently added/played" rows above the songs
+  final _scroll = ScrollController(); // the song list (for the A–Z scroller)
+  final _headerKey =
+      GlobalKey(); // the "Recently added/played" rows above the songs
 
   // Every song row is exactly this tall (row + 1 divider), so the A–Z
   // scroller can work out where a letter starts without building every row.
@@ -37,10 +38,12 @@ class _SongsScreenState extends State<SongsScreen> {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return library.tracks;
     return library.tracks
-        .where((t) =>
-            t.title.toLowerCase().contains(q) ||
-            library.artistName(t.artistId).toLowerCase().contains(q) ||
-            library.albumTitle(t.albumId).toLowerCase().contains(q))
+        .where(
+          (t) =>
+              t.title.toLowerCase().contains(q) ||
+              library.artistName(t.artistId).toLowerCase().contains(q) ||
+              library.albumTitle(t.albumId).toLowerCase().contains(q),
+        )
         .toList();
   }
 
@@ -80,7 +83,9 @@ class _SongsScreenState extends State<SongsScreen> {
                 onPlay: tracks.isEmpty
                     ? null
                     : () => player.playTracks(tracks, index: 0, shuffle: false),
-                onShuffle: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true),
+                onShuffle: tracks.isEmpty
+                    ? null
+                    : () => player.playTracks(tracks, shuffle: true),
               ),
               // "24 songs • 1 hr 32 min" for the list below (or the matches).
               if (tracks.isNotEmpty)
@@ -88,7 +93,10 @@ class _SongsScreenState extends State<SongsScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: Text(
                     _countLine(tracks),
-                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               Expanded(child: _buildList(context, library, tracks)),
@@ -114,7 +122,10 @@ class _SongsScreenState extends State<SongsScreen> {
     if (library.tracks.isEmpty) return _EmptyLibrary(library: library);
     if (tracks.isEmpty) {
       return const Center(
-        child: Text('No matches', style: TextStyle(color: AppColors.textSecondary)),
+        child: Text(
+          'No matches',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
       );
     }
 
@@ -123,10 +134,14 @@ class _SongsScreenState extends State<SongsScreen> {
     final searching = _query.trim().isNotEmpty;
     // The A–Z scroller only makes sense for alphabetical lists of some size.
     final alphabetical =
-        library.sortMode == SortMode.title || library.sortMode == SortMode.artist;
+        library.sortMode == SortMode.title ||
+        library.sortMode == SortMode.artist;
     final appearance = Appearance.instance;
     final showScroller =
-        appearance.letterScroller && alphabetical && !searching && tracks.length >= 12;
+        appearance.letterScroller &&
+        alphabetical &&
+        !searching &&
+        tracks.length >= 12;
 
     // RefreshIndicator = pull down to rescan the Music folder.
     final list = RefreshIndicator(
@@ -140,16 +155,20 @@ class _SongsScreenState extends State<SongsScreen> {
           controller: _scroll,
           slivers: [
             if (!searching && appearance.recentRows)
-              SliverToBoxAdapter(child: _RecentRows(key: _headerKey, library: library)),
+              SliverToBoxAdapter(
+                child: _RecentRows(key: _headerKey, library: library),
+              ),
             // Fixed-height rows: only the ones on screen are built, so it
             // stays fast even with thousands of songs.
             SliverFixedExtentList(
               itemExtent: _rowExtent,
-              delegate: SliverChildBuilderDelegate(
-                childCount: tracks.length,
-                (context, i) {
-                  final track = tracks[i];
-                  return Column(children: [
+              delegate: SliverChildBuilderDelegate(childCount: tracks.length, (
+                context,
+                i,
+              ) {
+                final track = tracks[i];
+                return Column(
+                  children: [
                     SizedBox(
                       height: _rowExtent - 1,
                       child: _SwipeActions(
@@ -158,8 +177,15 @@ class _SongsScreenState extends State<SongsScreen> {
                           track: track,
                           isCurrent: snapshot.data?.id == track.id,
                           trailing: showPlays
-                              ? Text(plural(Stats.instance.of(track.id).playCount, 'play'),
-                                  style: const TextStyle(color: AppColors.textSecondary))
+                              ? Text(
+                                  plural(
+                                    Stats.instance.of(track.id).playCount,
+                                    'play',
+                                  ),
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                )
                               : null,
                           // Tap: play the list starting at this song and open Now Playing.
                           onTap: () {
@@ -172,12 +198,14 @@ class _SongsScreenState extends State<SongsScreen> {
                       ),
                     ),
                     const Divider(height: 1, indent: 80, endIndent: 16),
-                  ]);
-                },
-              ),
+                  ],
+                );
+              }),
             ),
             // Room for the bottom bar when the list runs under it (Glass style).
-            SliverToBoxAdapter(child: SizedBox(height: 8 + MediaQuery.paddingOf(context).bottom)),
+            SliverToBoxAdapter(
+              child: SizedBox(height: 8 + MediaQuery.paddingOf(context).bottom),
+            ),
           ],
         ),
       ),
@@ -187,25 +215,33 @@ class _SongsScreenState extends State<SongsScreen> {
     // First row of each letter (by title, or by artist when sorted by artist).
     final starts = <String, int>{};
     for (final (i, t) in tracks.indexed) {
-      final name = library.sortMode == SortMode.artist ? library.artistName(t.artistId) : t.title;
+      final name = library.sortMode == SortMode.artist
+          ? library.artistName(t.artistId)
+          : t.title;
       starts.putIfAbsent(_letterOf(name), () => i);
     }
-    return Stack(children: [
-      list,
-      Positioned(
-        right: 0,
-        top: 0,
-        bottom: 0,
-        child: _LetterScroller(
-          letters: starts.keys.toList(),
-          onLetter: (letter) {
-            final header = (_headerKey.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 0;
-            final target = header + starts[letter]! * _rowExtent;
-            _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
-          },
+    return Stack(
+      children: [
+        list,
+        Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          child: _LetterScroller(
+            letters: starts.keys.toList(),
+            onLetter: (letter) {
+              final header =
+                  (_headerKey.currentContext?.findRenderObject() as RenderBox?)
+                      ?.size
+                      .height ??
+                  0;
+              final target = header + starts[letter]! * _rowExtent;
+              _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
+            },
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   /// "A".."Z" for a name starting with a letter (accents dropped by
@@ -228,31 +264,53 @@ class _SwipeActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!Appearance.instance.swipeActions) return child; // turned off in Settings
+    if (!Appearance.instance.swipeActions)
+      return child; // turned off in Settings
     Widget background(
-            Alignment align, Color color, Color ink, IconData icon, String label) =>
-        Container(
-          color: color,
-          alignment: align,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, color: ink),
-            const SizedBox(width: 8),
-            Text(label, style: TextStyle(color: ink, fontWeight: FontWeight.w600)),
-          ]),
-        );
+      Alignment align,
+      Color color,
+      Color ink,
+      IconData icon,
+      String label,
+    ) => Container(
+      color: color,
+      alignment: align,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: ink),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
     return Dismissible(
       key: ValueKey('swipe:${track.id}'),
-      background: background(Alignment.centerLeft, AppColors.accent, AppColors.onAccent,
-          Icons.queue_play_next_rounded, 'Play next'),
-      secondaryBackground: background(Alignment.centerRight, Colors.redAccent, Colors.white,
-          Icons.delete_outline_rounded, 'Delete'),
+      background: background(
+        Alignment.centerLeft,
+        AppColors.accent,
+        AppColors.onAccent,
+        Icons.queue_play_next_rounded,
+        'Play next',
+      ),
+      secondaryBackground: background(
+        Alignment.centerRight,
+        Colors.redAccent,
+        Colors.white,
+        Icons.delete_outline_rounded,
+        'Delete',
+      ),
       confirmDismiss: (direction) async {
         Appearance.instance.vibrate();
         if (direction == DismissDirection.startToEnd) {
           Player.instance.playNext(track);
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('${track.title} plays next')));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('${track.title} plays next')));
         } else {
           deleteSong(context, track); // hides it right away, Undo for 5 s
         }
@@ -279,7 +337,10 @@ class _LetterScrollerState extends State<_LetterScroller> {
 
   void _pick(double dy, double height) {
     final letters = widget.letters;
-    final i = (dy / height * letters.length).floor().clamp(0, letters.length - 1);
+    final i = (dy / height * letters.length).floor().clamp(
+      0,
+      letters.length - 1,
+    );
     if (letters[i] == _active) return;
     Appearance.instance.vibrate(tick: true);
     setState(() => _active = letters[i]);
@@ -288,49 +349,63 @@ class _LetterScrollerState extends State<_LetterScroller> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final height = constraints.maxHeight;
-      return Row(mainAxisSize: MainAxisSize.min, children: [
-        // The bubble next to the strip while dragging.
-        if (_active != null)
-          Container(
-            width: 56,
-            height: 56,
-            margin: const EdgeInsets.only(right: 8),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.accent,
-              borderRadius: BorderRadius.circular(28),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // The bubble next to the strip while dragging.
+            if (_active != null)
+              Container(
+                width: 56,
+                height: 56,
+                margin: const EdgeInsets.only(right: 8),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Text(
+                  _active!,
+                  style: TextStyle(
+                    color: AppColors.onAccent,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: (d) => _pick(d.localPosition.dy, height),
+              onVerticalDragUpdate: (d) => _pick(d.localPosition.dy, height),
+              onVerticalDragEnd: (_) => setState(() => _active = null),
+              onTapDown: (d) => _pick(d.localPosition.dy, height),
+              onTapUp: (_) => setState(() => _active = null),
+              child: SizedBox(
+                width: 24,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final l in widget.letters)
+                      Text(
+                        l,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: l == _active
+                              ? AppColors.accent
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            child: Text(_active!,
-                style: TextStyle(
-                    color: AppColors.onAccent, fontSize: 26, fontWeight: FontWeight.w800)),
-          ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onVerticalDragStart: (d) => _pick(d.localPosition.dy, height),
-          onVerticalDragUpdate: (d) => _pick(d.localPosition.dy, height),
-          onVerticalDragEnd: (_) => setState(() => _active = null),
-          onTapDown: (d) => _pick(d.localPosition.dy, height),
-          onTapUp: (_) => setState(() => _active = null),
-          child: SizedBox(
-            width: 24,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final l in widget.letters)
-                  Text(l,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: l == _active ? AppColors.accent : AppColors.textSecondary,
-                      )),
-              ],
-            ),
-          ),
-        ),
-      ]);
-    });
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -343,20 +418,31 @@ class _RecentRows extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final added = [...library.tracks]
-      ..sort((a, b) => (b.dateAdded ?? DateTime(0)).compareTo(a.dateAdded ?? DateTime(0)));
+      ..sort(
+        (a, b) =>
+            (b.dateAdded ?? DateTime(0)).compareTo(a.dateAdded ?? DateTime(0)),
+      );
     final played = [
-      for (final s in Stats.instance.all.where((s) => s.lastPlayed != null).toList()
-        ..sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!)))
+      for (final s
+          in Stats.instance.all.where((s) => s.lastPlayed != null).toList()
+            ..sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!)))
         ?library.trackById(s.trackId), // skip songs no longer in the library
     ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _CoverRow(title: 'Recently added', tracks: added.take(10).toList()),
-      if (played.isNotEmpty) _CoverRow(title: 'Recently played', tracks: played.take(10).toList()),
-      const Padding(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Text('All songs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      ),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CoverRow(title: 'Recently added', tracks: added.take(10).toList()),
+        if (played.isNotEmpty)
+          _CoverRow(title: 'Recently played', tracks: played.take(10).toList()),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text(
+            'All songs',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -370,50 +456,77 @@ class _CoverRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = Library.instance;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      ),
-      SizedBox(
-        height: _art + 44,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: tracks.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 12),
-          itemBuilder: (context, i) {
-            final track = tracks[i];
-            return GestureDetector(
-              onTap: () {
-                Player.instance.playTracks(tracks, index: i, shuffle: false);
-                openNowPlaying(context);
-              },
-              onLongPress: () => showSongActions(context, track),
-              child: SizedBox(
-                width: _art,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Stack(children: [
-                    Artwork(imagePath: track.artworkPath, size: _art, radius: 8, name: track.title),
-                    if (library.isNew(track.id) && Appearance.instance.newTags)
-                      const Positioned(left: 6, top: 6, child: NewTag()),
-                  ]),
-                  const SizedBox(height: 6),
-                  Text(track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  Text(library.artistName(track.artistId),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                ]),
-              ),
-            );
-          },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
         ),
-      ),
-    ]);
+        SizedBox(
+          height: _art + 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: tracks.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              final track = tracks[i];
+              return GestureDetector(
+                onTap: () {
+                  Player.instance.playTracks(tracks, index: i, shuffle: false);
+                  openNowPlaying(context);
+                },
+                onLongPress: () => showSongActions(context, track),
+                child: SizedBox(
+                  width: _art,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        children: [
+                          Artwork(
+                            imagePath: track.artworkPath,
+                            size: _art,
+                            radius: 8,
+                            name: track.title,
+                          ),
+                          if (library.isNew(track.id) &&
+                              Appearance.instance.newTags)
+                            const Positioned(left: 6, top: 6, child: NewTag()),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        library.artistName(track.artistId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -431,9 +544,9 @@ class _TopBar extends StatelessWidget {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_rounded),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
           ),
           const Spacer(),
           IconButton(
@@ -454,8 +567,8 @@ class _TopBar extends StatelessWidget {
                 tooltip: busy
                     ? 'Syncing…'
                     : pending > 0
-                        ? 'Sync ($pending waiting)'
-                        : 'Sync',
+                    ? 'Sync ($pending waiting)'
+                    : 'Sync',
                 icon: Badge(
                   isLabelVisible: pending > 0 && !busy,
                   label: Text(pending > 99 ? '99+' : '$pending'),
@@ -496,8 +609,12 @@ class _SyncIcon extends StatefulWidget {
   State<_SyncIcon> createState() => _SyncIconState();
 }
 
-class _SyncIconState extends State<_SyncIcon> with SingleTickerProviderStateMixin {
-  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+class _SyncIconState extends State<_SyncIcon>
+    with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
 
   @override
   void initState() {
@@ -526,7 +643,10 @@ class _SyncIconState extends State<_SyncIcon> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     return RotationTransition(
       turns: Tween(begin: 0.0, end: -1.0).animate(_turn),
-      child: Icon(Icons.sync_rounded, color: widget.spinning ? AppColors.accent : null),
+      child: Icon(
+        Icons.sync_rounded,
+        color: widget.spinning ? AppColors.accent : null,
+      ),
     );
   }
 }
@@ -544,11 +664,17 @@ class _EmptyLibrary extends StatelessWidget {
         padding: const EdgeInsets.all(32),
         children: [
           const SizedBox(height: 40),
-          const Icon(Icons.library_music_rounded, size: 64, color: AppColors.textSecondary),
+          const Icon(
+            Icons.library_music_rounded,
+            size: 64,
+            color: AppColors.textSecondary,
+          ),
           const SizedBox(height: 16),
-          const Text('No music yet',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          const Text(
+            'No music yet',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
           const SizedBox(height: 8),
           const Text(
             'Import songs from your phone (Downloads, Drive, Files...) '
@@ -570,7 +696,11 @@ class _EmptyLibrary extends StatelessWidget {
           Text(
             'Or: ${howToAddMusic()}',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.4),
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+              height: 1.4,
+            ),
           ),
           const SizedBox(height: 8),
           Center(

@@ -12,10 +12,10 @@ import 'common.dart';
 /// arrived from another device and haven't been played get a "NEW" tag.
 class TrackTile extends StatelessWidget {
   final Track track;
-  final bool isCurrent;            // highlights the title if this song is playing
+  final bool isCurrent; // highlights the title if this song is playing
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final Widget? trailing;          // replaces the song length, e.g. "3 plays"
+  final Widget? trailing; // replaces the song length, e.g. "3 plays"
 
   const TrackTile({
     super.key,
@@ -30,28 +30,35 @@ class TrackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final appearance = Appearance.instance;
     final isNew = appearance.newTags && Library.instance.isNew(track.id);
-    final compact = appearance.compactRows; // Settings → Appearance → Compact song rows
+    final compact =
+        appearance.compactRows; // Settings → Appearance → Compact song rows
     return ListTile(
       onTap: onTap,
       onLongPress: onLongPress,
       dense: compact,
       visualDensity: compact ? VisualDensity.compact : null,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      leading: Artwork(imagePath: track.artworkPath, size: compact ? 40 : 48, name: track.title),
-      title: Row(children: [
-        Flexible(
-          child: Text(
-            track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: isCurrent ? AppColors.accent : AppColors.textPrimary,
+      leading: Artwork(
+        imagePath: track.artworkPath,
+        size: compact ? 40 : 48,
+        name: track.title,
+      ),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: isCurrent ? AppColors.accent : AppColors.textPrimary,
+              ),
             ),
           ),
-        ),
-        if (isNew) ...[const SizedBox(width: 8), const NewTag()],
-      ]),
+          if (isNew) ...[const SizedBox(width: 8), const NewTag()],
+        ],
+      ),
       // Track only stores artistId, so look up the name to display.
       subtitle: Text(
         Library.instance.artistName(track.artistId),
@@ -59,10 +66,16 @@ class TrackTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: AppColors.textSecondary),
       ),
-      trailing: trailing ??
+      trailing:
+          trailing ??
           (track.durationSeconds > 0
-              ? Text(formatSeconds(track.durationSeconds),
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13))
+              ? Text(
+                  formatSeconds(track.durationSeconds),
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 13,
+                  ),
+                )
               : null),
     );
   }
@@ -80,12 +93,15 @@ class NewTag extends StatelessWidget {
         color: AppColors.accent,
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text('NEW',
-          style: TextStyle(
-              color: AppColors.onAccent,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.5)),
+      child: Text(
+        'NEW',
+        style: TextStyle(
+          color: AppColors.onAccent,
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.5,
+        ),
+      ),
     );
   }
 }

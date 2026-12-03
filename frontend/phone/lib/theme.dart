@@ -21,7 +21,8 @@ class AppColors {
   static const textSecondary = Color(0xFF9A9AA5);
   static Color get divider => _lighter(0.12);
 
-  static Color _lighter(double amount) => Color.lerp(background, Colors.white, amount)!;
+  static Color _lighter(double amount) =>
+      Color.lerp(background, Colors.white, amount)!;
   static Color _glassy(Color c, double alpha) =>
       Appearance.instance.glass ? c.withValues(alpha: alpha) : c;
 
@@ -37,19 +38,20 @@ class AppColors {
 // Setting styles here (nav bar, slider, sheets...) means individual screens
 // don't have to style each widget themselves.
 ThemeData buildDarkTheme() {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.accent,
-    brightness: Brightness.dark,
-  ).copyWith(
-    primary: AppColors.accent,
-    onPrimary: AppColors.onAccent,
-    surface: AppColors.background,
-    surfaceContainer: AppColors.surface,
-    surfaceContainerHigh: AppColors.surfaceHigh,
-    onSurface: AppColors.textPrimary,
-    onSurfaceVariant: AppColors.textSecondary,
-    outlineVariant: AppColors.divider,
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.accent,
+        brightness: Brightness.dark,
+      ).copyWith(
+        primary: AppColors.accent,
+        onPrimary: AppColors.onAccent,
+        surface: AppColors.background,
+        surfaceContainer: AppColors.surface,
+        surfaceContainerHigh: AppColors.surfaceHigh,
+        onSurface: AppColors.textPrimary,
+        onSurfaceVariant: AppColors.textSecondary,
+        outlineVariant: AppColors.divider,
+      );
 
   return ThemeData(
     useMaterial3: true,
@@ -66,18 +68,22 @@ ThemeData buildDarkTheme() {
       indicatorColor: AppColors.accent.withValues(alpha: 0.18),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       height: 68,
-      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
-            color: states.contains(WidgetState.selected)
-                ? AppColors.accent
-                : AppColors.textSecondary,
-          )),
-      labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: states.contains(WidgetState.selected)
-                ? AppColors.accent
-                : AppColors.textSecondary,
-          )),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? AppColors.accent
+              : AppColors.textSecondary,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: states.contains(WidgetState.selected)
+              ? AppColors.accent
+              : AppColors.textSecondary,
+        ),
+      ),
     ),
     sliderTheme: SliderThemeData(
       trackHeight: 4,
@@ -90,7 +96,9 @@ ThemeData buildDarkTheme() {
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: AppColors.sheet,
       shape: Appearance.instance.glass
-          ? const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(36)))
+          ? const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+            )
           : null,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/playlist.dart';
 import '../models/track.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../services/appearance.dart';
@@ -26,7 +27,8 @@ class PlayShuffleButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget pill(IconData icon, String label, VoidCallback? onPressed) => Expanded(
+    Widget pill(IconData icon, String label, VoidCallback? onPressed) =>
+        Expanded(
           child: OutlinedButton.icon(
             onPressed: onPressed,
             icon: Icon(icon, size: 20),
@@ -37,18 +39,23 @@ class PlayShuffleButtons extends StatelessWidget {
               side: BorderSide(color: AppColors.divider),
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(vertical: 12),
-              textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Row(children: [
-        pill(Icons.play_arrow_rounded, 'Play', onPlay),
-        const SizedBox(width: 12),
-        pill(Icons.shuffle_rounded, 'Shuffle', onShuffle),
-      ]),
+      child: Row(
+        children: [
+          pill(Icons.play_arrow_rounded, 'Play', onPlay),
+          const SizedBox(width: 12),
+          pill(Icons.shuffle_rounded, 'Shuffle', onShuffle),
+        ],
+      ),
     );
   }
 }
@@ -104,20 +111,29 @@ class PageTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 4, 8),
-        child: Row(children: [
-          Expanded(
-            child: Text(text, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+    padding: const EdgeInsets.fromLTRB(20, 12, 4, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
           ),
-          ?trailing,
-        ]),
-      );
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 }
 
 /// Pop-up with a text box, used to name/rename playlists.
 /// Returns the typed name, or null if cancelled or left empty.
-Future<String?> askForName(BuildContext context,
-    {required String title, String initial = '', String action = 'Create'}) {
+Future<String?> askForName(
+  BuildContext context, {
+  required String title,
+  String initial = '',
+  String action = 'Create',
+}) {
   final controller = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
@@ -131,7 +147,10 @@ Future<String?> askForName(BuildContext context,
         onSubmitted: (v) => Navigator.pop(context, v.trim()),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
           onPressed: () => Navigator.pop(context, controller.text.trim()),
           child: Text(action),
@@ -157,14 +176,19 @@ Future<void> showAddToPlaylist(BuildContext context, Track track) async {
         children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text('Add to playlist',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            child: Text(
+              'Add to playlist',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.add_rounded),
             title: const Text('New playlist'),
             onTap: () async {
-              final name = await askForName(sheetContext, title: 'New playlist');
+              final name = await askForName(
+                sheetContext,
+                title: 'New playlist',
+              );
               if (name == null) return;
               final playlist = await playlists.create(name);
               if (sheetContext.mounted) Navigator.pop(sheetContext, playlist);
@@ -184,9 +208,13 @@ Future<void> showAddToPlaylist(BuildContext context, Track track) async {
   if (chosen == null) return;
 
   final added = await playlists.addTrack(chosen, track.id);
-  messenger.showSnackBar(SnackBar(
-    content: Text(added ? 'Added to ${chosen.name}' : 'Already in ${chosen.name}'),
-  ));
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        added ? 'Added to ${chosen.name}' : 'Already in ${chosen.name}',
+      ),
+    ),
+  );
 }
 
 /// The "Import songs" button action: opens the file picker, shows a spinner
@@ -208,11 +236,13 @@ Future<void> importSongs(BuildContext context) async {
         builder: (_) => PopScope(
           canPop: false,
           child: AlertDialog(
-            content: Row(children: [
-              const CircularProgressIndicator(),
-              const SizedBox(width: 20),
-              Expanded(child: Text('Importing ${plural(count, 'song')}…')),
-            ]),
+            content: Row(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(width: 20),
+                Expanded(child: Text('Importing ${plural(count, 'song')}…')),
+              ],
+            ),
           ),
         ),
       );
@@ -236,8 +266,11 @@ Future<void> renameSongFile(BuildContext context, Track track) async {
   final messenger = ScaffoldMessenger.of(context);
   final backend = Backend.instance;
   if (!backend.available) {
-    messenger.showSnackBar(SnackBar(
-        content: Text(backend.unavailableReason ?? 'Backend not available')));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(backend.unavailableReason ?? 'Backend not available'),
+      ),
+    );
     return;
   }
   final oldName = p.posix.basename(track.id);
@@ -247,39 +280,49 @@ Future<void> renameSongFile(BuildContext context, Track track) async {
     context: context,
     builder: (c) => AlertDialog(
       title: const Text('Rename file'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            helperText: 'Stays in the same folder.',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              helperText: 'Stays in the same folder.',
+            ),
+            onSubmitted: (v) => Navigator.pop(c, v.trim()),
           ),
-          onSubmitted: (v) => Navigator.pop(c, v.trim()),
-        ),
-      ]),
+        ],
+      ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
-            onPressed: () => Navigator.pop(c, controller.text.trim()),
-            child: const Text('Rename')),
+          onPressed: () => Navigator.pop(c, controller.text.trim()),
+          child: const Text('Rename'),
+        ),
       ],
     ),
   );
   if (newName == null || newName.isEmpty || newName == oldName) return;
 
   // Keep the song's extension, or the library would stop seeing it as music.
-  final finalName =
-      p.extension(newName).toLowerCase() == ext.toLowerCase() ? newName : '$newName$ext';
+  final finalName = p.extension(newName).toLowerCase() == ext.toLowerCase()
+      ? newName
+      : '$newName$ext';
   if (finalName.contains('/') || finalName.contains(r'\')) {
     messenger.showSnackBar(
-        const SnackBar(content: Text('Use a name without slashes')));
+      const SnackBar(content: Text('Use a name without slashes')),
+    );
     return;
   }
 
   final ok = await backend.rename(track.id, finalName);
   if (!ok) {
     messenger.showSnackBar(
-        const SnackBar(content: Text('Rename failed. See Settings → Debug log')));
+      const SnackBar(content: Text('Rename failed. See Settings → Debug log')),
+    );
     return;
   }
   final folder = p.posix.dirname(track.id);
@@ -303,14 +346,16 @@ Future<void> deleteSong(BuildContext context, Track track) async {
   Appearance.instance.vibrate();
   messenger.hideCurrentSnackBar(); // a previous "Deleted" message: that delete goes ahead
   final reason = await messenger
-      .showSnackBar(SnackBar(
-        content: Text('Deleted ${track.title}'),
-        duration: const Duration(seconds: 5),
-        // Without this, Flutter keeps a message with a button open until
-        // it's tapped, and the song would never actually be deleted.
-        persist: false,
-        action: SnackBarAction(label: 'Undo', onPressed: () {}),
-      ))
+      .showSnackBar(
+        SnackBar(
+          content: Text('Deleted ${track.title}'),
+          duration: const Duration(seconds: 5),
+          // Without this, Flutter keeps a message with a button open until
+          // it's tapped, and the song would never actually be deleted.
+          persist: false,
+          action: SnackBarAction(label: 'Undo', onPressed: () {}),
+        ),
+      )
       .closed;
   if (reason == SnackBarClosedReason.action) {
     library.unhideTrack(track.id);
@@ -320,10 +365,18 @@ Future<void> deleteSong(BuildContext context, Track track) async {
   // Out of the queue first, so the player isn't holding the file.
   await Player.instance.removeTrack(track.id);
   final deleted = await library.deleteTrack(track);
-  library.unhideTrack(track.id); // gone from the library now (or back, if it failed)
+  library.unhideTrack(
+    track.id,
+  ); // gone from the library now (or back, if it failed)
   if (!deleted) {
-    messenger.showSnackBar(SnackBar(
-        content: Text(Backend.instance.deleteProblem ?? 'Delete failed. See Settings → Debug log')));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          Backend.instance.deleteProblem ??
+              'Delete failed. See Settings → Debug log',
+        ),
+      ),
+    );
     return;
   }
   Stats.instance.forgetTrack(track.id);
@@ -336,59 +389,72 @@ void showSongActions(BuildContext context, Track track) {
   showModalBottomSheet<void>(
     context: context,
     builder: (sheetContext) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Text(track.title,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              track.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        ),
-        ListTile(
-          leading: const Icon(Icons.queue_play_next_rounded),
-          title: const Text('Play next'),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            Player.instance.playNext(track);
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text('${track.title} plays next')));
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.add_to_queue_rounded),
-          title: const Text('Add to queue'),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            Player.instance.addToQueue(track);
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text('Added ${track.title} to the queue')));
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.playlist_add_rounded),
-          title: const Text('Add to playlist'),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            showAddToPlaylist(context, track);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.drive_file_rename_outline_rounded),
-          title: const Text('Rename file'),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            renameSongFile(context, track);
-          },
-        ),
-        ListTile(
-          leading: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-          title: const Text('Delete song', style: TextStyle(color: Colors.redAccent)),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            deleteSong(context, track);
-          },
-        ),
-      ]),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.queue_play_next_rounded),
+            title: const Text('Play next'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              Player.instance.playNext(track);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('${track.title} plays next')),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_to_queue_rounded),
+            title: const Text('Add to queue'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              Player.instance.addToQueue(track);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Added ${track.title} to the queue')),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.playlist_add_rounded),
+            title: const Text('Add to playlist'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              showAddToPlaylist(context, track);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline_rounded),
+            title: const Text('Rename file'),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              renameSongFile(context, track);
+            },
+          ),
+          ListTile(
+            leading: const Icon(
+              Icons.delete_outline_rounded,
+              color: Colors.redAccent,
+            ),
+            title: const Text(
+              'Delete song',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+            onTap: () {
+              Navigator.pop(sheetContext);
+              deleteSong(context, track);
+            },
+          ),
+        ],
+      ),
     ),
   );
 }

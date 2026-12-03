@@ -66,8 +66,10 @@ class AppLog extends ChangeNotifier {
     } catch (e) {
       _appInfo = 'unknown version';
     }
-    info('App started: $_appInfo on ${Platform.operatingSystem} '
-        '${Platform.operatingSystemVersion}');
+    info(
+      'App started: $_appInfo on ${Platform.operatingSystem} '
+      '${Platform.operatingSystemVersion}',
+    );
   }
 
   void info(String message) => _add(LogEntry(LogLevel.info, message));
@@ -78,7 +80,13 @@ class AppLog extends ChangeNotifier {
   void error(String message, Object error, [StackTrace? stack]) {
     // Keep stack traces short; the top lines are the useful part.
     final trace = stack?.toString().split('\n').take(12).join('\n');
-    _add(LogEntry(LogLevel.error, message, trace == null ? '$error' : '$error\n$trace'));
+    _add(
+      LogEntry(
+        LogLevel.error,
+        message,
+        trace == null ? '$error' : '$error\n$trace',
+      ),
+    );
     _save(); // save errors right away in case the app is about to crash
   }
 
@@ -94,7 +102,9 @@ class AppLog extends ChangeNotifier {
     final buffer = StringBuffer()
       ..writeln('NME Music debug log')
       ..writeln('App: $_appInfo')
-      ..writeln('Device: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
+      ..writeln(
+        'Device: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      )
       ..writeln('Exported: ${DateTime.now()}')
       ..writeln('Errors this run: $errorCount')
       ..writeln();

@@ -37,8 +37,10 @@ class Appearance extends ChangeNotifier {
   ];
 
   /// The app's main background color.
-  Color get background =>
-      Color(_prefs?.getInt('appearance_background') ?? backgroundChoices.first.$2.toARGB32());
+  Color get background => Color(
+    _prefs?.getInt('appearance_background') ??
+        backgroundChoices.first.$2.toARGB32(),
+  );
   set background(Color color) {
     _prefs?.setInt('appearance_background', color.toARGB32());
     notifyListeners();
@@ -50,7 +52,9 @@ class Appearance extends ChangeNotifier {
   set glass(bool on) => _set('glass', on);
 
   /// The app's main color (buttons, highlights, the playing song...).
-  Color get accent => Color(_prefs?.getInt('appearance_accent') ?? accentChoices.first.$2.toARGB32());
+  Color get accent => Color(
+    _prefs?.getInt('appearance_accent') ?? accentChoices.first.$2.toARGB32(),
+  );
   set accent(Color color) {
     _prefs?.setInt('appearance_accent', color.toARGB32());
     notifyListeners();

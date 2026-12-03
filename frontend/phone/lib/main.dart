@@ -99,7 +99,8 @@ class _NmeMusicAppState extends State<NmeMusicApp> {
   /// Spacebar plays/pauses (a keyboard on the PC, or one plugged into a
   /// phone), unless you're typing in a text box such as search.
   bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.space) return false;
+    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.space)
+      return false;
     final focused = FocusManager.instance.primaryFocus?.context?.widget;
     if (focused is EditableText) return false; // a space for the text box
     if (Player.instance.currentTrack == null) return false; // nothing loaded
