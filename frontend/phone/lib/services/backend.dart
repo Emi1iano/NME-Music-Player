@@ -53,6 +53,12 @@ class Backend extends ChangeNotifier {
   static final Backend instance = Backend._();
 
   static const _libName = 'libbackend.so';
+
+  /// The backend library. Android loads libbackend.so from the APK; on
+  /// iPhone it is a static library (ios/backend/libbackend*.a) linked into
+  /// the app itself, so its clientAPI is found in the running program.
+  static DynamicLibrary _openLib() =>
+      Platform.isIOS ? DynamicLibrary.process() : DynamicLibrary.open(_libName);
   // v3: Emiliano's simple1 backend keeps a new song table, so add every song
   // again.
   static const _addedPrefsKey = 'backend_added_paths_v3';
@@ -120,15 +126,15 @@ class Backend extends ChangeNotifier {
     final last = prefs.getInt(_lastSyncPrefsKey);
     if (last != null) lastSyncedAt = DateTime.fromMillisecondsSinceEpoch(last);
 
-    if (!Platform.isAndroid) {
-      // Only Android libraries are built so far.
-      unavailableReason = 'The backend library is only built for Android so far.';
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      // Only Android and iPhone libraries are built so far.
+      unavailableReason = 'The backend library is only built for Android and iPhone so far.';
       AppLog.instance.info('Backend: not available on ${Platform.operatingSystem}');
       notifyListeners();
       return;
     }
     try {
-      DynamicLibrary.open(_libName).lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+      _openLib().lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
       available = true;
     } catch (e, st) {
       unavailableReason = 'Could not load $_libName: $e';
@@ -143,7 +149,8 @@ class Backend extends ChangeNotifier {
     _captureStderr();
     _blockStdin();
     _surviveSigIo();
-    AppLog.instance.info('Backend: loaded $_libName, working folder $baseDir');
+    AppLog.instance.info('Backend: loaded ${Platform.isIOS ? 'the built-in backend' : _libName}, '
+        'working folder $baseDir');
 
     // Keep the phone's existing key when moving from an older backend layout.
     if (!_keyFile.existsSync()) {
@@ -795,9 +802,11 @@ class Backend extends ChangeNotifier {
         for (var fd = 3; fd < 1024; fd++) {
           len.value = 128;
           if (getpeername(fd, addr, len) != 0) continue; // not a connected socket
-          // sockaddr_in / sockaddr_in6: 2-byte family, then the port (big-endian).
-          final family = addr[0] | (addr[1] << 8);
-          if (family != 2 && family != 10) continue; // AF_INET, AF_INET6
+          // sockaddr_in / sockaddr_in6: the family, then the port (big-endian)
+          // in bytes 2-3. Linux/Android: a 2-byte family (AF_INET6 = 10).
+          // iPhone: a length byte, then a 1-byte family (AF_INET6 = 30).
+          final family = Platform.isIOS ? addr[1] : addr[0] | (addr[1] << 8);
+          if (family != 2 && family != (Platform.isIOS ? 30 : 10)) continue; // AF_INET, AF_INET6
           if (((addr[2] << 8) | addr[3]) != _serverPort) continue;
           len.value = 128;
           if (exceptLocalPort != null &&
@@ -1110,7 +1119,8 @@ class Backend extends ChangeNotifier {
   /// replaced it. (The handler is libc's abs(int): it takes an int like any
   /// signal handler, and has no effects.)
   void _surviveSigIo() {
-    const sigIo = 29; // Linux on arm, arm64 and x86_64
+    // (On iPhone Zig's own handler should work, but a no-op one costs nothing.)
+    final sigIo = Platform.isIOS ? 23 : 29; // SIGIO: iPhone; Linux on arm, arm64 and x86_64
     try {
       final libc = DynamicLibrary.process();
       final doNothing = libc.lookup<NativeFunction<Int32 Function(Int32)>>('abs');
@@ -1137,7 +1147,7 @@ class Backend extends ChangeNotifier {
   /// string to a C string, call clientAPI, free the C string.
   static int _callNative(String command) {
     final clientApi =
-        DynamicLibrary.open(_libName).lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+        _openLib().lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
     final cString = command.toNativeUtf8();
     try {
       return clientApi(cString);

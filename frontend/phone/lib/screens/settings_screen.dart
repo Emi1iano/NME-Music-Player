@@ -18,8 +18,9 @@ import 'stats_screen.dart';
 /// Instructions for adding songs, different on iPhone vs Android.
 String howToAddMusic() {
   if (Platform.isIOS) {
-    return 'Open the Files app → On My iPhone → NME Music → music, and put your '
-        'songs there. You can also drag files in from a computer with Finder or iTunes.';
+    return 'Open the Files app → On My iPhone → NME Music → testing2 → app → music, '
+        'and put your songs there. From a computer: Finder (Mac) or the Apple Devices '
+        'app / iTunes (Windows) → your iPhone → Files → NME Music.';
   }
   // Show the folder the way it looks from a PC, e.g. Android/data/<id>/files/music
   final path = Library.instance.musicDir.path;
