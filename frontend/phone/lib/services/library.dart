@@ -215,14 +215,22 @@ class Library extends ChangeNotifier {
     }
   }
 
-  /// Deletes a song, then rescans. Goes through the backend's `delete` when
-  /// it can, so the other device deletes it too at the next sync; otherwise
-  /// (no backend, or a sync running) just deletes the
-  /// file here. Returns false if the file couldn't be deleted.
+  /// Deletes a song, then rescans. Goes through the backend's `delete`, so
+  /// the other device deletes it too at the next sync. Only without a
+  /// backend (not built for this platform) is the file just deleted here.
+  /// Returns false if it wasn't deleted; Backend.deleteProblem says why.
+  ///
+  /// Deleting it here only would leave the other device with the song, and
+  /// the next sync would even send it back, so when the backend is there the
+  /// app never does that: during a sync it asks to wait instead.
   Future<bool> deleteTrack(Track track) async {
     final backend = Backend.instance;
-    if (backend.available && !backend.isSyncing &&
-        backend.added.contains(track.id) && await backend.delete(track.id)) {
+    if (backend.available) {
+      if (backend.isSyncing) {
+        backend.deleteProblem = 'A sync is running. Delete it when the sync is done.';
+        return false;
+      }
+      if (!await backend.delete(track.id)) return false;
       AppLog.instance.info('Deleted "${track.id}" (backend will tell the other device)');
       clearNew(track.id);
       await scan();

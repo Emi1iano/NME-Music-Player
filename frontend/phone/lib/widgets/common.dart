@@ -322,8 +322,8 @@ Future<void> deleteSong(BuildContext context, Track track) async {
   final deleted = await library.deleteTrack(track);
   library.unhideTrack(track.id); // gone from the library now (or back, if it failed)
   if (!deleted) {
-    messenger.showSnackBar(
-        const SnackBar(content: Text('Delete failed. See Settings → Debug log')));
+    messenger.showSnackBar(SnackBar(
+        content: Text(Backend.instance.deleteProblem ?? 'Delete failed. See Settings → Debug log')));
     return;
   }
   Stats.instance.forgetTrack(track.id);

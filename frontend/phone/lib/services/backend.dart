@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_log.dart';
 import 'appearance.dart';
+import 'stats.dart';
 
 // The C function exported by Emiliano's Zig library
 // (backend/simple1/api.zig):
@@ -61,6 +62,9 @@ class Backend extends ChangeNotifier {
   // table written by an older backend reads as garbage, so it's rebuilt once.
   static const _tableFormat = 4;
   static const _tableFormatPrefsKey = 'backend_table_format';
+  // The play count and seconds last given to the backend for each song
+  // (see _pushStats), so a sync only sends the songs played since.
+  static const _pushedStatsPrefsKey = 'backend_pushed_stats';
 
   bool available = false;   // true once libbackend.so loaded on this device
   String? unavailableReason;
@@ -69,6 +73,7 @@ class Backend extends ChangeNotifier {
   Set<String> added = {};   // song paths already sent to the backend with `add`
   int pendingChanges = 0;   // lines in the backend's changes.txt: what the next sync sends
   DateTime? lastSyncedAt;   // when a sync with another device last completed
+  String? deleteProblem;    // why the last delete was refused, for the screen
 
   // Calls go through this chain so only one runs at a time (the backend
   // shares files between commands, so two at once could corrupt them).
@@ -165,6 +170,7 @@ class Backend extends ChangeNotifier {
       if (await _run('update backend') == 0) {
         added.clear(); // the next library scan adds anything it missed
         await _saveAdded();
+        await prefs.remove(_pushedStatsPrefsKey); // the new table has no stats yet
         await prefs.setInt(_tableFormatPrefsKey, _tableFormat);
       }
     }
@@ -231,22 +237,52 @@ class Backend extends ChangeNotifier {
   }
 
   /// `delete [path]`: deletes a song file and tells the other device to
-  /// delete it too at the next sync. Returns true only if the file is gone.
+  /// delete it too at the next sync. Returns true only if the file is gone;
+  /// when it returns false, [deleteProblem] says why.
+  ///
+  /// The backend returns 0 even when it skips a delete, and only prints why,
+  /// so the app reads what it printed:
+  /// - "Song not found in table": it didn't know the song, so it couldn't
+  ///   record the delete for the other device. Add the song, then delete again.
+  /// - "Only one action allowed per song": the song already has a change
+  ///   waiting to sync (a rename). The backend keeps one change per song, so
+  ///   the delete can't be recorded. Refuse, instead of deleting it here only
+  ///   (the other device would keep it).
   Future<bool> delete(String trackPath) async {
-    if (!_checkArg(trackPath, 'delete')) return false;
-    final code = await _run('delete ${_quote(_absolute(trackPath))}');
-    if (code != 0) {
-      AppLog.instance.warning('Backend: delete "$trackPath" failed (code $code)');
+    deleteProblem = null;
+    if (!_checkArg(trackPath, 'delete')) {
+      deleteProblem = 'Delete failed. See Settings → Debug log';
       return false;
     }
-    // The backend deletes the file, except when it skips the command (the
-    // song isn't in its table, or already has a rename waiting to sync):
-    // then remove it here.
+    final path = _quote(_absolute(trackPath));
+    var (code, said) = await _runAndRead('delete $path');
+    if (code == 0 && _says(said, 'Song not found in table')) {
+      AppLog.instance.warning('Backend: "$trackPath" was not in its song table; adding it so '
+          'the delete reaches the other device');
+      if (await _run('add $path') == 0) (code, said) = await _runAndRead('delete $path');
+    }
+    if (code != 0) {
+      AppLog.instance.warning('Backend: delete "$trackPath" failed (code $code)');
+      deleteProblem = 'Delete failed. See Settings → Debug log';
+      return false;
+    }
+    if (_says(said, 'Only one action allowed')) {
+      AppLog.instance.warning('Backend: "$trackPath" already has a change waiting to sync; '
+          'delete refused');
+      deleteProblem = 'This song has a rename waiting to sync. Sync first, then delete it.';
+      return false;
+    }
+    if (_says(said, 'Song not found in table')) {
+      AppLog.instance.warning('Backend: "$trackPath" is still not in its song table; '
+          'deleting it on this device only');
+    }
+    // The backend deletes the file itself; this covers the cases it skipped.
     final file = File(p.join(musicPath, trackPath));
     try {
       if (file.existsSync()) file.deleteSync();
     } catch (e, st) {
       AppLog.instance.error('Backend: could not delete "$trackPath"', e, st);
+      deleteProblem = 'Delete failed. See Settings → Debug log';
       return false;
     }
     if (added.remove(trackPath)) await _saveAdded();
@@ -271,6 +307,7 @@ class Backend extends ChangeNotifier {
     }
     added.clear();
     await _saveAdded();
+    await (await SharedPreferences.getInstance()).remove(_pushedStatsPrefsKey);
     _refreshPending();
     AppLog.instance.info('Backend: sync data reset (song table, changes, music folders)');
     notifyListeners();
@@ -343,6 +380,7 @@ class Backend extends ChangeNotifier {
     if (withKey != null && !RegExp(r'^\d{8}$').hasMatch(withKey)) return;
     final command = withKey == null ? 'sync' : 'sync $withKey';
     await _queue; // let any running command finish first
+    await _pushStats();
     _repairTablePaths();
     if (withKey != null) key = withKey;
     syncState = SyncState.connecting;
@@ -841,15 +879,19 @@ class Backend extends ChangeNotifier {
 
   /// Runs one command in a background isolate (so the UI never freezes) and
   /// returns the backend's exit code. Commands run one at a time.
-  Future<int> _run(String command) {
+  Future<int> _run(String command) async => (await _runAndRead(command)).$1;
+
+  /// Like [_run], and also returns the lines the backend printed while
+  /// running it (it reports skipped commands only that way).
+  Future<(int, List<String>)> _runAndRead(String command) {
     // The backend keeps its connection state in one shared global that EVERY
     // command replaces (and then closes its socket). Running a command during
     // a sync would cut the sync's connection, so wait until it's over.
     if (isSyncing) {
       AppLog.instance.warning('Backend: "$command" skipped while a sync is running');
-      return Future.value(-1);
+      return Future.value((-1, const <String>[]));
     }
-    final result = Completer<int>();
+    final result = Completer<(int, List<String>)>();
     _queue = _queue.then((_) async {
       // Breadcrumb saved to disk BEFORE calling native code: if the backend
       // ever crashes the app, the debug log still shows what it was doing.
@@ -858,14 +900,54 @@ class Backend extends ChangeNotifier {
       try {
         final code = await _runInIsolate(command);
         AppLog.instance.info('Backend < $command = $code');
-        _logBackendOutput();
-        result.complete(code);
+        result.complete((code, _logBackendOutput()));
       } catch (e, st) {
         AppLog.instance.error('Backend: "$command" threw', e, st);
-        result.complete(-1);
+        result.complete((-1, const <String>[]));
       }
     });
     return result.future;
+  }
+
+  static bool _says(List<String> lines, String text) => lines.any((l) => l.contains(text));
+
+  /// Gives the backend this phone's listening stats before a sync, so the
+  /// other device gets them: `stat [path] set count [n]` and
+  /// `stat [path] set time [seconds]` per song (this device's totals, so
+  /// sending them again never double-counts). Only songs whose numbers
+  /// changed since they were last sent; a song the backend doesn't know yet
+  /// is tried again next time.
+  Future<void> _pushStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    var pushed = <String, dynamic>{};
+    try {
+      pushed = jsonDecode(prefs.getString(_pushedStatsPrefsKey) ?? '{}') as Map<String, dynamic>;
+    } catch (_) {}
+    var sent = 0, failed = 0;
+    for (final s in Stats.instance.all.toList()) {
+      if (s.playCount <= 0 && s.playtimeSeconds <= 0) continue;
+      final before = pushed[s.trackId];
+      if (before is List && before.length == 2 &&
+          before[0] == s.playCount && before[1] == s.playtimeSeconds) {
+        continue;
+      }
+      if (!_checkArg(s.trackId, 'stat') || !File(_absolute(s.trackId)).existsSync()) continue;
+      final path = _quote(_absolute(s.trackId));
+      final (c1, said1) = await _runAndRead('stat $path set count ${s.playCount}');
+      final (c2, said2) = await _runAndRead('stat $path set time ${s.playtimeSeconds}');
+      final said = [...said1, ...said2];
+      if (c1 != 0 || c2 != 0 || _says(said, 'not found') || _says(said, 'Invalid')) {
+        failed++;
+        continue;
+      }
+      pushed[s.trackId] = [s.playCount, s.playtimeSeconds];
+      sent++;
+    }
+    if (sent > 0) await prefs.setString(_pushedStatsPrefsKey, jsonEncode(pushed));
+    if (sent > 0 || failed > 0) {
+      AppLog.instance.info('Backend: gave it listening stats for $sent song(s)'
+          '${failed > 0 ? ', $failed failed' : ''}');
+    }
   }
 
   // ------------------------------------------------ backend's own messages

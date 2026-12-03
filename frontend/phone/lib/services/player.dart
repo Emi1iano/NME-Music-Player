@@ -43,8 +43,11 @@ class Player {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
 
-    // A new track (or the same one looping) starts a new listen.
-    audio.currentIndexStream.listen((_) => _startNewListen());
+    // A new track starts a new listen (the same one looping: see below).
+    // distinct(): just_audio re-sends the index with EVERY playback event
+    // (pause, buffering, position updates), which reset the 30-second count
+    // so plays were hardly ever counted. Only an actual change counts.
+    audio.currentIndexStream.distinct().listen((_) => _startNewListen());
     // "End of song" sleep timer: pause when the next song starts.
     audio.positionDiscontinuityStream.listen((d) {
       if (sleepAfterSong.value && d.reason == PositionDiscontinuityReason.autoAdvance) {
