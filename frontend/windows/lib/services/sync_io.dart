@@ -397,6 +397,7 @@ class MusicSync {
     }
 
     final out = <SongStats>[];
+    final mine = _clientId();
     try {
       final n = b[o++];
       final ids = [for (var i = 0; i < n; i++) u32()];
@@ -424,13 +425,25 @@ class MusicSync {
           removed: flags & 1 == 1,
           plays: plays,
           seconds: secs,
-          others: others,
+          // A slot under our own ID is a copy of our numbers, not another device.
+          others: [for (final d in others) if (d.client != mine) d],
         ));
       }
     } on RangeError {
       // A half-written table: use what was read.
     }
     return out;
+  }
+
+  /// The ID the relay gave this device (client_id.txt), if it has one yet.
+  static int? _clientId() {
+    try {
+      final b = File('$_appDir\\client_id.txt').readAsBytesSync();
+      if (b.length < 4) return null;
+      return ByteData.sublistView(b).getUint32(0, Endian.little);
+    } on FileSystemException {
+      return null;
+    }
   }
 
   static String _relativeToMusic(String full) {
@@ -465,12 +478,33 @@ class MusicSync {
 
   static bool _stopRequested = false;
 
+  // The backend's `sync` call that is still running, and its key. Stopping only
+  // stops waiting for it, so it must be picked up again rather than started
+  // twice: two at once pair with each other instead of with the other device.
+  static Future<int>? _live;
+  static String? _liveKey;
+
+  static Future<int> _startOrResume(String key) {
+    final running = _live;
+    if (running != null) return running;
+    _liveKey = key;
+    return _live = _runInIsolate('sync $key').catchError((Object _) => -1).whenComplete(() {
+      _live = null;
+      _liveKey = null;
+    });
+  }
+
   /// Pairs with the other device (press Sync on both with the same [key]; the
   /// relay waits a while) and exchanges the songs each side is missing.
   static Future<SyncOutcome> sync({required String key, void Function(String)? onStatus}) async {
     if (unavailableReason != null) return SyncOutcome(message: unavailableReason!);
     if (!_keyRe.hasMatch(key)) throw ArgumentError('Key must be 8 digits (0-9).');
     if (_syncing) return const SyncOutcome(message: 'A sync is already running');
+    if (_live != null && _liveKey != key) {
+      return SyncOutcome(
+          message: 'The stopped sync with key $_liveKey is still waiting. Use that key, '
+              'or close and reopen the app.');
+    }
     await _queue; // let a running command finish first
     _syncing = true;
     try {
@@ -512,10 +546,8 @@ class _SyncRun {
 
     var finished = false;
     var rc = -1;
-    MusicSync._runInIsolate('sync $key').then((v) {
+    MusicSync._startOrResume(key).then((v) {
       rc = v;
-      finished = true;
-    }, onError: (Object _) {
       finished = true;
     });
 

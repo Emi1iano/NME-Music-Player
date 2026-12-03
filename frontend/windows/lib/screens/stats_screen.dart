@@ -21,15 +21,15 @@ class StatsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final top = s.topAll;
-    final elsewhere = s.otherDevicePlays > 0;
+    final elsewhere = s.hasOtherStats;
     return Glass(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Listening', style: Theme.of(c).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         Row(children: [
-          _tile('${s.plays}', 'songs played'),
+          _tile('${s.allPlays}', elsewhere ? 'songs played (all devices)' : 'songs played'),
           const SizedBox(width: 12),
-          _tile(s.listened, 'time listened'),
+          _tile(s.allListened, elsewhere ? 'time listened (all devices)' : 'time listened'),
         ]),
         if (elsewhere) ...[
           const SizedBox(height: 12),

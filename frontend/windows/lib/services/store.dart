@@ -156,7 +156,13 @@ class Store extends ChangeNotifier {
 
   // ---- stats
   int get plays => counts.values.fold(0, (a, b) => a + b);
-  String get listened => '${totalSecs ~/ 3600}h ${(totalSecs % 3600) ~/ 60}m';
+  String get listened => _hm(totalSecs);
+
+  /// Totals over this PC and the other devices.
+  int get allPlays => plays + otherDevicePlays;
+  String get allListened => _hm(totalSecs + otherSecs.values.fold(0, (a, b) => a + b));
+  bool get hasOtherStats => otherPlays.isNotEmpty || otherSecs.isNotEmpty;
+  static String _hm(int t) => '${t ~/ 3600}h ${(t % 3600) ~/ 60}m';
   List<MapEntry<String, int>> get top10 =>
       (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(10).toList();
   Song songByPath(String path) =>
