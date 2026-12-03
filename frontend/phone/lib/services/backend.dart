@@ -62,8 +62,8 @@ class Backend extends ChangeNotifier {
   // table written by an older backend reads as garbage, so it's rebuilt once.
   static const _tableFormat = 4;
   static const _tableFormatPrefsKey = 'backend_table_format';
-  // The play count and seconds last given to the backend for each song
-  // (see _pushStats), so a sync only sends the songs played since.
+  // Before 1.6.7: which stats were last given to the backend. The song table
+  // itself is used now; the saved value is just removed.
   static const _pushedStatsPrefsKey = 'backend_pushed_stats';
 
   bool available = false; // true once libbackend.so loaded on this device
@@ -176,14 +176,12 @@ class Backend extends ChangeNotifier {
       if (await _run('update backend') == 0) {
         added.clear(); // the next library scan adds anything it missed
         await _saveAdded();
-        await prefs.remove(
-          _pushedStatsPrefsKey,
-        ); // the new table has no stats yet
         await prefs.setInt(_tableFormatPrefsKey, _tableFormat);
       }
     }
+    await prefs.remove(_pushedStatsPrefsKey);
 
-    _loadOtherDeviceStats();
+    _loadStatsFromTable();
 
     key = await readKey();
     if (key == null) {
@@ -337,7 +335,10 @@ class Backend extends ChangeNotifier {
     }
     added.clear();
     await _saveAdded();
-    await (await SharedPreferences.getInstance()).remove(_pushedStatsPrefsKey);
+    // The song table's play counts are gone; clear the phone's own too
+    // (totals, daily chart), and show it right away.
+    await Stats.instance.reset();
+    _loadStatsFromTable();
     _refreshPending();
     AppLog.instance.info(
       'Backend: sync data reset (song table, changes, music folders)',
@@ -475,8 +476,9 @@ class Backend extends ChangeNotifier {
         Appearance.instance.vibrate();
       }
       _refreshPending();
-      // The other device's play counts arrived with its hashes: show them.
-      _loadOtherDeviceStats();
+      // The other device's play counts arrived with its hashes: reload every
+      // number from the song table.
+      _loadStatsFromTable();
       if (syncState != SyncState.finished) _setAsideIncomplete();
       // Rescan after every sync: besides songs arriving, the backend now
       // applies the other device's deletes, removes and renames to our files.
@@ -788,26 +790,51 @@ class Backend extends ChangeNotifier {
     }
   }
 
-  /// Reads the play counts and listening time the OTHER devices sent in
-  /// syncs from music_table.txt (one column per device id, see
-  /// _repairTablePaths for the layout) and hands their totals per song to
-  /// [Stats], so screens show plays from every device. The backend only
-  /// stores them; this phone's own numbers stay in Stats. Only call between
-  /// backend commands.
-  void _loadOtherDeviceStats() {
+  /// Reads every play count and listening time from music_table.txt and
+  /// hands them to [Stats], which shows them: this phone's own column and
+  /// the other devices' columns (one per device id, see _repairTablePaths
+  /// for the layout). Called at startup and after every sync. Only reads
+  /// the table, never writes it. Songs marked deleted are skipped, so a
+  /// deleted song's stats don't come back. Only call between backend
+  /// commands.
+  void _loadStatsFromTable() {
+    final table = _readTableStats();
+    if (table == null) return;
+    final (own, others) = table;
+    Stats.instance.setFromTable(own: own, others: others);
+    AppLog.instance.info(
+      'Backend: loaded listening stats from the song table '
+      '(${own.length} song(s) from this phone, ${others.length} from other devices)',
+    );
+  }
+
+  /// The song table's stats per song: (this phone's own column, the other
+  /// devices' columns added up), or null if it can't be read.
+  (Map<String, (int, int)>, Map<String, (int, int)>)? _readTableStats() {
     try {
       final file = File(p.join(baseDir, appFolder, 'music_table.txt'));
-      if (!file.existsSync()) return;
+      if (!file.existsSync()) return (const {}, const {});
       final b = file.readAsBytesSync();
-      if (b.isEmpty) return;
+      if (b.isEmpty) return (const {}, const {});
       final ids = b[0];
       var i = 1 + 4 * ids;
-      if (i >= b.length || b[i] != 10) return; // not the format we know
+      if (i >= b.length || b[i] != 10) return null; // not the format we know
       i++;
       final data = ByteData.sublistView(b);
+      // Per song: 32-byte hash, 1 flag byte, own count + time (u32 each),
+      // then count + time per other device, then the path and a newline.
       final fixedPart = 41 + 8 * ids;
-      final totals = <String, (int, int)>{};
+      final own = <String, (int, int)>{};
+      final others = <String, (int, int)>{};
+      void add(Map<String, (int, int)> map, String id, int plays, int secs) {
+        if (plays == 0 && secs == 0) return;
+        final before = map[id] ?? (0, 0);
+        map[id] = (before.$1 + plays, before.$2 + secs);
+      }
+
       while (i + fixedPart <= b.length) {
+        final ownPlays = data.getUint32(i + 33, Endian.little);
+        final ownSecs = data.getUint32(i + 37, Endian.little);
         var plays = 0, seconds = 0;
         for (var d = 0; d < ids; d++) {
           plays += data.getUint32(i + 41 + 8 * d, Endian.little);
@@ -816,29 +843,22 @@ class Backend extends ChangeNotifier {
         final start = i + fixedPart;
         final end = b.indexOf(10, start);
         if (end < 0) break;
-        if (plays > 0 || seconds > 0) {
-          final path = utf8
-              .decode(b.sublist(start, end), allowMalformed: true)
-              .replaceAll(' (deleted)', '');
-          final id = p.isWithin(musicPath, path)
-              ? p.relative(path, from: musicPath)
-              : p.basename(path);
-          final before = totals[id] ?? (0, 0);
-          totals[id] = (before.$1 + plays, before.$2 + seconds);
-        }
+        final path = utf8.decode(b.sublist(start, end), allowMalformed: true);
         i = end + 1;
+        if (path.endsWith(' (deleted)')) continue;
+        final id = p.isWithin(musicPath, path)
+            ? p.relative(path, from: musicPath)
+            : p.basename(path);
+        add(own, id, ownPlays, ownSecs);
+        add(others, id, plays, seconds);
       }
-      Stats.instance.setFromOtherDevices(totals);
-      if (totals.isNotEmpty) {
-        AppLog.instance.info(
-          'Backend: other devices have listening stats for ${totals.length} song(s)',
-        );
-      }
+      return (own, others);
     } catch (e) {
       AppLog.instance.warning(
-        "Backend: could not read the other devices' stats",
+        'Backend: could not read the song table stats',
         e,
       );
+      return null;
     }
   }
 
@@ -1054,40 +1074,19 @@ class Backend extends ChangeNotifier {
   static bool _says(List<String> lines, String text) =>
       lines.any((l) => l.contains(text));
 
-  /// Gives the backend this phone's listening stats before a sync, so the
-  /// other device gets them: `stat [path] set count [n]` and
-  /// `stat [path] set time [seconds]` per song (this device's totals, so
-  /// sending them again never double-counts). Only songs whose numbers
-  /// changed since they were last sent; a song the backend doesn't know yet
-  /// is tried again next time.
+  /// Gives the backend this phone's listening that it doesn't have yet:
+  /// `stat [path] set count [n]` and `stat [path] set time [seconds]` with
+  /// this phone's own totals (song table + not sent yet), so sending again
+  /// never double-counts. Writes only this phone's own column. A song the
+  /// backend doesn't know yet stays "not sent yet" and is tried next time.
   Future<void> _pushStats() async {
-    final prefs = await SharedPreferences.getInstance();
-    var pushed = <String, dynamic>{};
-    try {
-      pushed = jsonDecode(
-        prefs.getString(_pushedStatsPrefsKey) ?? '{}',
-      ) as Map<String, dynamic>;
-    } catch (_) {}
     var sent = 0, failed = 0;
-    for (final s in Stats.instance.mine.toList()) {
-      if (s.playCount <= 0 && s.playtimeSeconds <= 0) continue;
-      final before = pushed[s.trackId];
-      if (before is List &&
-          before.length == 2 &&
-          before[0] == s.playCount &&
-          before[1] == s.playtimeSeconds) {
-        continue;
-      }
-      if (!_checkArg(s.trackId, 'stat') ||
-          !File(_absolute(s.trackId)).existsSync())
-        continue;
-      final path = _quote(_absolute(s.trackId));
-      final (c1, said1) = await _runAndRead(
-        'stat $path set count ${s.playCount}',
-      );
-      final (c2, said2) = await _runAndRead(
-        'stat $path set time ${s.playtimeSeconds}',
-      );
+    for (final id in Stats.instance.notSentIds.toList()) {
+      if (!_checkArg(id, 'stat') || !File(_absolute(id)).existsSync()) continue;
+      final (total, notSent) = Stats.instance.ownTotal(id);
+      final path = _quote(_absolute(id));
+      final (c1, said1) = await _runAndRead('stat $path set count ${total.$1}');
+      final (c2, said2) = await _runAndRead('stat $path set time ${total.$2}');
       final said = [...said1, ...said2];
       if (c1 != 0 ||
           c2 != 0 ||
@@ -1096,17 +1095,44 @@ class Backend extends ChangeNotifier {
         failed++;
         continue;
       }
-      pushed[s.trackId] = [s.playCount, s.playtimeSeconds];
+      Stats.instance.markSent(id, total, notSent);
       sent++;
     }
-    if (sent > 0)
-      await prefs.setString(_pushedStatsPrefsKey, jsonEncode(pushed));
+    if (sent > 0) await Stats.instance.flush();
     if (sent > 0 || failed > 0) {
       AppLog.instance.info(
         'Backend: gave it listening stats for $sent song(s)'
         '${failed > 0 ? ', $failed failed' : ''}',
       );
     }
+  }
+
+  /// Gives the backend the listening it doesn't have yet, outside a sync
+  /// (when the app goes to the background), so the song table holds almost
+  /// everything if the phone's own file were ever lost.
+  Future<void> pushStats() async {
+    if (!available || isSyncing || Stats.instance.notSentIds.isEmpty) return;
+    await _queue;
+    await _pushStats();
+  }
+
+  /// The Listening Stats screen's Reset: sets this phone's own column in
+  /// the song table to zero for every song, clears the phone's stats and
+  /// daily chart, then reloads from the table. The other devices' plays
+  /// stay (they belong to those devices).
+  Future<void> resetMyStats() async {
+    final table = available && !isSyncing ? _readTableStats() : null;
+    await Stats.instance.reset();
+    if (table == null) return;
+    await _queue;
+    for (final id in table.$1.keys) {
+      if (!_checkArg(id, 'stat') || !File(_absolute(id)).existsSync()) continue;
+      final path = _quote(_absolute(id));
+      await _run('stat $path set count 0');
+      await _run('stat $path set time 0');
+    }
+    await _queue;
+    _loadStatsFromTable();
   }
 
   // ------------------------------------------------ backend's own messages

@@ -229,66 +229,73 @@ class _PlaylistTracks extends StatelessWidget {
   Widget build(BuildContext context) {
     final playlists = Playlists.instance;
     final library = Library.instance;
-    return ReorderableListView.builder(
-      // Room for the floating mini player at the bottom.
-      padding: EdgeInsets.only(
-        bottom: 16 + MediaQuery.paddingOf(context).bottom,
-      ),
-      itemCount: tracks.length,
-      buildDefaultDragHandles: false,
-      onReorderItem: (oldIndex, newIndex) {
-        // Map visible positions back to stored ids (missing files are hidden).
-        final from = playlist.trackIds.indexOf(tracks[oldIndex].id);
-        final to = playlist.trackIds.indexOf(tracks[newIndex].id);
-        playlists.moveTrack(playlist, from, to);
-      },
-      itemBuilder: (context, i) {
-        final track = tracks[i];
-        // Dismissible = swipe the row away. The key tells Flutter which row is
-        // which, so the right song disappears.
-        return Dismissible(
-          key: ValueKey(track.id),
-          direction: DismissDirection.endToStart,
-          background: Container(
-            color: Colors.red.shade700,
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 24),
-            child: const Icon(Icons.delete_rounded),
-          ),
-          onDismissed: (_) => playlists.removeTrack(playlist, track.id),
-          child: ListTile(
-            contentPadding: const EdgeInsets.only(left: 16, right: 4),
-            leading: Artwork(
-              imagePath: track.artworkPath,
-              size: 48,
-              name: track.title,
+    // Rebuilds when the playing song changes (its music note turns the
+    // accent color).
+    return StreamBuilder<Track?>(
+      stream: Player.instance.currentTrackStream,
+      initialData: Player.instance.currentTrack,
+      builder: (context, playing) => ReorderableListView.builder(
+        // Room for the floating mini player at the bottom.
+        padding: EdgeInsets.only(
+          bottom: 16 + MediaQuery.paddingOf(context).bottom,
+        ),
+        itemCount: tracks.length,
+        buildDefaultDragHandles: false,
+        onReorderItem: (oldIndex, newIndex) {
+          // Map visible positions back to stored ids (missing files are hidden).
+          final from = playlist.trackIds.indexOf(tracks[oldIndex].id);
+          final to = playlist.trackIds.indexOf(tracks[newIndex].id);
+          playlists.moveTrack(playlist, from, to);
+        },
+        itemBuilder: (context, i) {
+          final track = tracks[i];
+          // Dismissible = swipe the row away. The key tells Flutter which row is
+          // which, so the right song disappears.
+          return Dismissible(
+            key: ValueKey(track.id),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              color: Colors.red.shade700,
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 24),
+              child: const Icon(Icons.delete_rounded),
             ),
-            title: Text(
-              track.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              library.artistName(track.artistId),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-            trailing: ReorderableDragStartListener(
-              index: i,
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: Icon(
-                  Icons.drag_handle_rounded,
-                  color: AppColors.textSecondary,
+            onDismissed: (_) => playlists.removeTrack(playlist, track.id),
+            child: ListTile(
+              contentPadding: const EdgeInsets.only(left: 16, right: 4),
+              leading: Artwork(
+                imagePath: track.artworkPath,
+                size: 48,
+                name: track.title,
+                playing: playing.data?.id == track.id,
+              ),
+              title: Text(
+                track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                library.artistName(track.artistId),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+              trailing: ReorderableDragStartListener(
+                index: i,
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
+              onTap: () => Player.instance.playTracks(tracks, index: i),
             ),
-            onTap: () => Player.instance.playTracks(tracks, index: i),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

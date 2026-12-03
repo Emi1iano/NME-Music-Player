@@ -49,6 +49,7 @@ class TrackTile extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         leading: Artwork(
           imagePath: track.artworkPath,
+          playing: isCurrent,
           size: switch (size) {
             RowSize.small => 40,
             RowSize.medium => 48,

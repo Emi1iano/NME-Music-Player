@@ -17,6 +17,9 @@ class Artwork extends StatelessWidget {
   final double size;
   final double radius;
   final String? name; // song / album / artist / playlist name (not shown)
+  // This is the song playing now: without cover art, its music note is drawn
+  // in the accent color instead of grey.
+  final bool playing;
 
   const Artwork({
     super.key,
@@ -24,12 +27,13 @@ class Artwork extends StatelessWidget {
     required this.size,
     this.radius = 6,
     this.name,
+    this.playing = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final path = imagePath;
-    final placeholder = _Placeholder(size: size);
+    final placeholder = _Placeholder(size: size, playing: playing);
 
     // ClipRRect rounds the corners of whatever is inside it (rounder in
     // Glass style; a circle stays a circle).
@@ -101,10 +105,12 @@ class PlaylistCover extends StatelessWidget {
   }
 }
 
-/// Shown when there's no cover art: a plain music note on a grey tile.
+/// Shown when there's no cover art: a plain music note on a grey tile (the
+/// note in the accent color for the song playing now).
 class _Placeholder extends StatelessWidget {
   final double size;
-  const _Placeholder({required this.size});
+  final bool playing;
+  const _Placeholder({required this.size, required this.playing});
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +121,7 @@ class _Placeholder extends StatelessWidget {
       child: Icon(
         Icons.music_note_rounded,
         size: size * 0.45,
-        color: AppColors.textSecondary,
+        color: playing ? AppColors.accent : AppColors.textSecondary,
       ),
     );
   }

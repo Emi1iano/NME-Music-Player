@@ -50,6 +50,7 @@ Future<void> main() async {
   // Load Emiliano's backend library (libbackend.so) and point it at our data
   // folder. Must run after Library.init, which decides where that folder is.
   await Backend.instance.init(Library.instance.baseDir);
+  Stats.instance.finishMigration(backendLoaded: Backend.instance.available);
   // Don't block startup on the folder scan; the list fills in when it's done.
   Library.instance.scan();
 
@@ -78,9 +79,12 @@ class _NmeMusicAppState extends State<NmeMusicApp> with WidgetsBindingObserver {
     HardwareKeyboard.instance.addHandler(_onKey);
     // Save listening stats right away when the app goes to the background.
     _lifecycle = AppLifecycleListener(
-      onPause: () {
+      onPause: () async {
         AppLog.instance.info('App went to background');
-        Stats.instance.flush();
+        await Stats.instance.flush();
+        // Also give the backend's song table what it doesn't have yet, so
+        // the numbers are safe there too.
+        await Backend.instance.pushStats();
       },
       onResume: () {
         AppLog.instance.info('App came back to foreground');

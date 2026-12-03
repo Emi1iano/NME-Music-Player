@@ -168,8 +168,9 @@ Future<void> _confirmTestReset(BuildContext context) async {
       title: const Text('Reset sync data?'),
       content: const Text(
         "For testing: empties the backend's song table, changes.txt and music "
-        'folder list, then adds every song again. Pending changes (like deletes '
-        'not synced yet) are lost. Your songs and sync key are kept.',
+        'folder list, then adds every song again. All listening stats (play '
+        'counts, time, daily chart) go back to zero. Pending changes (like '
+        'deletes not synced yet) are lost. Your songs and sync key are kept.',
       ),
       actions: [
         TextButton(
