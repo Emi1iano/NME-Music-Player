@@ -31,7 +31,10 @@ jobs:
       - run: flutter pub get
 
       - name: Build for iPhone (no signing)
-        run: flutter build ios --release --no-codesign
+        run: |
+          flutter build ios --release --no-codesign -v > build-ios.log 2>&1 || { tail -80 build-ios.log; exit 1; }
+          echo "--- link step"
+          grep -n -E "^Ld |libbackend|force_load|ignoring file|ld: warning" build-ios.log | cut -c1-600 | head -30
 
       - name: Check the backend is inside the app
         run: |
