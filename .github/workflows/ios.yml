@@ -34,7 +34,14 @@ jobs:
         run: flutter build ios --release --no-codesign
 
       - name: Check the backend is inside the app
-        run: nm -gU build/ios/iphoneos/Runner.app/Runner | grep clientAPI
+        run: |
+          ls -la build/ios/iphoneos/Runner.app/ | head -30
+          echo "--- link settings"
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -showBuildSettings 2>/dev/null | grep -E "OTHER_LDFLAGS|STRIP_STYLE|DEAD_CODE|ENABLE_DEBUG_DYLIB" || true
+          echo "--- symbols"
+          nm -a build/ios/iphoneos/Runner.app/Runner | grep -i clientapi || echo "clientAPI not in Runner"
+          for f in build/ios/iphoneos/Runner.app/*.dylib; do [ -f "$f" ] && { echo "$f"; nm -gU "$f" | grep -i clientapi; }; done || true
+          nm -gU build/ios/iphoneos/Runner.app/Runner | grep clientAPI
 
       - name: Package as .ipa
         run: |
