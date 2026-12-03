@@ -18,11 +18,11 @@ class Stats extends ChangeNotifier {
   Stats._();
   static final Stats instance = Stats._();
 
-  late File _file;                              // playback_stats.json on the phone
-  final _byTrack = <String, PlaybackStats>{};   // trackId -> its stats
-  late File _dayFile;                           // listening_by_day.json
-  final _byDay = <String, int>{};               // "2026-10-28" -> seconds listened that day
-  Timer? _saveTimer;                            // pending "save to disk" (see _changed)
+  late File _file; // playback_stats.json on the phone
+  final _byTrack = <String, PlaybackStats>{}; // trackId -> its stats
+  late File _dayFile; // listening_by_day.json
+  final _byDay = <String, int>{}; // "2026-10-28" -> seconds listened that day
+  Timer? _saveTimer; // pending "save to disk" (see _changed)
   // Plays and seconds the OTHER devices recorded, read from the backend's
   // song table after a sync (trackId -> (plays, seconds)). Not saved here:
   // the table is re-read at startup. Kept apart from _byTrack because only
@@ -36,10 +36,15 @@ class Stats extends ChangeNotifier {
     _dayFile = File(p.join(dir.path, 'listening_by_day.json'));
     if (await _dayFile.exists()) {
       try {
-        final days = jsonDecode(await _dayFile.readAsString()) as Map<String, dynamic>;
+        final days =
+            jsonDecode(await _dayFile.readAsString()) as Map<String, dynamic>;
         days.forEach((day, seconds) => _byDay[day] = seconds as int);
       } catch (e, st) {
-        AppLog.instance.error('Saved daily listening times were unreadable; starting fresh', e, st);
+        AppLog.instance.error(
+          'Saved daily listening times were unreadable; starting fresh',
+          e,
+          st,
+        );
       }
     }
     if (!await _file.exists()) return;
@@ -51,7 +56,11 @@ class Stats extends ChangeNotifier {
       }
     } catch (e, st) {
       // Corrupt file: start fresh rather than crash.
-      AppLog.instance.error('Saved listening stats were unreadable; starting fresh', e, st);
+      AppLog.instance.error(
+        'Saved listening stats were unreadable; starting fresh',
+        e,
+        st,
+      );
     }
   }
 
@@ -119,7 +128,10 @@ class Stats extends ChangeNotifier {
   /// Adds one play to a track (the player decides when a listen counts).
   void recordPlay(String trackId) {
     final s = _mine(trackId);
-    _byTrack[trackId] = s.copyWith(playCount: s.playCount + 1, lastPlayed: DateTime.now());
+    _byTrack[trackId] = s.copyWith(
+      playCount: s.playCount + 1,
+      lastPlayed: DateTime.now(),
+    );
     _changed();
   }
 
@@ -150,7 +162,10 @@ class Stats extends ChangeNotifier {
     final today = DateUtils.dateOnly(now ?? DateTime.now());
     return [
       for (var i = days - 1; i >= 0; i--)
-        (today.subtract(Duration(days: i)), _byDay[dayKey(today.subtract(Duration(days: i)))] ?? 0),
+        (
+          today.subtract(Duration(days: i)),
+          _byDay[dayKey(today.subtract(Duration(days: i)))] ?? 0,
+        ),
     ];
   }
 

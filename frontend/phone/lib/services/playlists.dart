@@ -17,7 +17,7 @@ class Playlists extends ChangeNotifier {
   Playlists._();
   static final Playlists instance = Playlists._();
 
-  late File _file;            // playlists.json on the phone
+  late File _file; // playlists.json on the phone
   List<Playlist> _items = [];
 
   List<Playlist> get items => _items;
@@ -32,9 +32,15 @@ class Playlists extends ChangeNotifier {
     if (await _file.exists()) {
       try {
         final data = jsonDecode(await _file.readAsString()) as List;
-        _items = data.map((e) => Playlist.fromMap(e as Map<String, dynamic>)).toList();
+        _items = data
+            .map((e) => Playlist.fromMap(e as Map<String, dynamic>))
+            .toList();
       } catch (e, st) {
-        AppLog.instance.error('Saved playlists were unreadable; starting fresh', e, st);
+        AppLog.instance.error(
+          'Saved playlists were unreadable; starting fresh',
+          e,
+          st,
+        );
         _items = [];
       }
     }
@@ -65,14 +71,21 @@ class Playlists extends ChangeNotifier {
   Future<bool> addTrack(Playlist playlist, String trackId) async {
     final current = byId(playlist.id) ?? playlist;
     if (current.trackIds.contains(trackId)) return false;
-    await _replace(current, current.copyWith(trackIds: [...current.trackIds, trackId]));
+    await _replace(
+      current,
+      current.copyWith(trackIds: [...current.trackIds, trackId]),
+    );
     return true;
   }
 
   Future<void> removeTrack(Playlist playlist, String trackId) {
     final current = byId(playlist.id) ?? playlist;
-    return _replace(current,
-        current.copyWith(trackIds: current.trackIds.where((id) => id != trackId).toList()));
+    return _replace(
+      current,
+      current.copyWith(
+        trackIds: current.trackIds.where((id) => id != trackId).toList(),
+      ),
+    );
   }
 
   /// A song file was renamed, so its id (path) changed: update every
@@ -82,7 +95,9 @@ class Playlists extends ChangeNotifier {
     for (var i = 0; i < _items.length; i++) {
       if (_items[i].trackIds.contains(oldId)) {
         _items[i] = _items[i].copyWith(
-          trackIds: [for (final id in _items[i].trackIds) id == oldId ? newId : id],
+          trackIds: [
+            for (final id in _items[i].trackIds) id == oldId ? newId : id,
+          ],
         );
         changed = true;
       }
@@ -123,6 +138,8 @@ class Playlists extends ChangeNotifier {
   // JSON using each playlist's toMap().
   Future<void> _save() async {
     notifyListeners();
-    await _file.writeAsString(jsonEncode(_items.map((e) => e.toMap()).toList()));
+    await _file.writeAsString(
+      jsonEncode(_items.map((e) => e.toMap()).toList()),
+    );
   }
 }

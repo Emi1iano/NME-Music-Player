@@ -2,20 +2,19 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
-import '../services/appearance.dart';
 import '../theme.dart';
 
-// Glass style (Settings → Appearance → Glass style): a soft glow of the
-// accent color behind a screen, with frosted, see-through cards and bars on
-// top of it. Everything here does nothing when Glass style is off.
+// The Glass look the app always uses: a soft glow of the accent color behind
+// a screen, with frosted, see-through cards and bars on top of it.
 
-/// Puts the glow behind [child] when Glass style is on.
+/// Puts the glow behind [child].
 Widget withGlassGlow(Widget child) {
-  if (!Appearance.instance.glass) return child;
-  return Stack(children: [
-    const Positioned.fill(child: GlassGlow()),
-    child,
-  ]);
+  return Stack(
+    children: [
+      const Positioned.fill(child: GlassGlow()),
+      child,
+    ],
+  );
 }
 
 /// The glow: the background color with two large, soft blobs of the accent
@@ -31,36 +30,39 @@ class GlassGlow extends StatelessWidget {
     final hsl = HSLColor.fromColor(accent);
     final second = hsl.withHue((hsl.hue + 50) % 360).toColor();
     Widget blob(Alignment at, Color color, double alpha) => Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: at,
-                radius: 1.1,
-                colors: [color.withValues(alpha: alpha), color.withValues(alpha: 0)],
-              ),
-            ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: at,
+            radius: 1.1,
+            colors: [
+              color.withValues(alpha: alpha),
+              color.withValues(alpha: 0),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     return ColoredBox(
       color: AppColors.background,
-      child: Stack(children: [
-        blob(const Alignment(-1.0, -0.9), accent, 0.15),
-        blob(const Alignment(1.0, 0.7), second, 0.11),
-      ]),
+      child: Stack(
+        children: [
+          blob(const Alignment(-1.0, -0.9), accent, 0.15),
+          blob(const Alignment(1.0, 0.7), second, 0.11),
+        ],
+      ),
     );
   }
 }
 
-/// Blurs whatever is behind [child] (frosted glass) when Glass style is on.
-/// [child] should have a see-through color, like AppColors.surface in Glass
-/// style, so the blur shows.
+/// Blurs whatever is behind [child] (frosted glass). [child] should have a
+/// see-through color, like AppColors.surface, so the blur shows.
 class Frosted extends StatelessWidget {
   final Widget child;
   const Frosted({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    if (!Appearance.instance.glass) return child;
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
@@ -70,7 +72,7 @@ class Frosted extends StatelessWidget {
   }
 }
 
-/// A floating frosted shape (Glass style): blurs what's behind it, tints it
+/// A floating frosted shape: blurs what's behind it, tints it
 /// with the see-through surface color, and adds a thin light edge, like
 /// Apple's glass. Used for the floating tab bar and mini player.
 class GlassPill extends StatelessWidget {
@@ -89,7 +91,7 @@ class GlassPill extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.surface,
             borderRadius: shape,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            border: Border.all(color: AppColors.glassEdge),
           ),
           child: child,
         ),

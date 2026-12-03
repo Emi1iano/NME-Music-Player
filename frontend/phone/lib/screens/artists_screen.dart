@@ -38,30 +38,35 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
               .where((a) => q.isEmpty || a.name.toLowerCase().contains(q))
               .toList();
 
-          return CustomScrollView(slivers: [
-            const SliverToBoxAdapter(child: PageTitle('Artists')),
-            SliverToBoxAdapter(
-              child: LibrarySearchBar(
-                controller: _search,
-                hint: 'Search artists',
-                onChanged: (v) => setState(() => _query = v),
-              ),
-            ),
-            if (artists.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(library.artists.isEmpty ? 'No artists yet' : 'No matches',
-                      style: const TextStyle(color: AppColors.textSecondary)),
+          return CustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(child: PageTitle('Artists')),
+              SliverToBoxAdapter(
+                child: LibrarySearchBar(
+                  controller: _search,
+                  hint: 'Search artists',
+                  onChanged: (v) => setState(() => _query = v),
                 ),
-              )
-            else
-              SliverList.separated(
-                itemCount: artists.length,
-                separatorBuilder: (_, _) => const Divider(height: 1, indent: 92),
-                itemBuilder: (context, i) => _ArtistTile(artist: artists[i]),
               ),
-          ]);
+              if (artists.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Text(
+                      library.artists.isEmpty ? 'No artists yet' : 'No matches',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  ),
+                )
+              else
+                SliverList.separated(
+                  itemCount: artists.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, indent: 92),
+                  itemBuilder: (context, i) => _ArtistTile(artist: artists[i]),
+                ),
+            ],
+          );
         },
       ),
     );
@@ -71,7 +76,8 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
 /// Artist.imageUrl if set, otherwise a cover from one of their songs.
 String? _artistImage(Artist artist) {
   final library = Library.instance;
-  return artist.imageUrl ?? library.coverFor(library.tracksBy(artist))?.artworkPath;
+  return artist.imageUrl ??
+      library.coverFor(library.tracksBy(artist))?.artworkPath;
 }
 
 /// One row: round picture, name, and a › arrow.
@@ -83,12 +89,22 @@ class _ArtistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: Artwork(imagePath: _artistImage(artist), size: 60, radius: 30, name: artist.name),
-      title: Text(artist.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
+      leading: Artwork(
+        imagePath: _artistImage(artist),
+        size: 60,
+        radius: 30,
+        name: artist.name,
+      ),
+      title: Text(
+        artist.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+      ),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: AppColors.textSecondary,
+      ),
       onTap: () => openArtist(context, artist),
     );
   }
@@ -98,14 +114,17 @@ class _ArtistTile extends StatelessWidget {
 void openArtist(BuildContext context, Artist artist) {
   final library = Library.instance;
   final tracks = library.tracksBy(artist);
-  Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => CollectionScreen(
-      title: artist.name,
-      subtitle: '${plural(library.albumsBy(artist).length, 'album')}  •  '
-          '${plural(tracks.length, 'song')}',
-      imagePath: _artistImage(artist),
-      tracks: tracks,
-      roundArt: true,
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => CollectionScreen(
+        title: artist.name,
+        subtitle:
+            '${plural(library.albumsBy(artist).length, 'album')}  •  '
+            '${plural(tracks.length, 'song')}',
+        imagePath: _artistImage(artist),
+        tracks: tracks,
+        roundArt: true,
+      ),
     ),
-  ));
+  );
 }

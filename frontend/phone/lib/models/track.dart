@@ -12,10 +12,10 @@ class Track {
   final int durationSeconds;
 
   // Optional details read from the file's tags.
-  final String? artworkPath;    // Cover image cached on disk
+  final String? artworkPath; // Cover image cached on disk
   final int? trackNumber;
   final int? discNumber;
-  final DateTime? dateAdded;    // Used for "Recently added" sorting
+  final DateTime? dateAdded; // Used for "Recently added" sorting
 
   // Constructor: Creates a new Track instance
   // "required" means Flutter won't let you build a Track missing these values.
@@ -50,13 +50,13 @@ class Track {
 
   // The reverse "Translator": turns a Track back into a Map for sending/saving.
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'title': title,
-        'artistId': artistId,
-        'albumId': albumId,
-        'audioUrl': audioUrl,
-        'durationSeconds': durationSeconds,
-        'trackNumber': trackNumber,
-        'discNumber': discNumber,
-      };
+    'id': id,
+    'title': title,
+    'artistId': artistId,
+    'albumId': albumId,
+    'audioUrl': audioUrl,
+    'durationSeconds': durationSeconds,
+    'trackNumber': trackNumber,
+    'discNumber': discNumber,
+  };
 }

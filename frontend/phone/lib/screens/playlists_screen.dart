@@ -10,7 +10,7 @@ import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/common.dart';
 import '../widgets/glass.dart';
-import 'now_playing_screen.dart';
+import '../widgets/mini_player.dart';
 
 /// The Playlists tab: a list of your playlists plus a + button to make one.
 class PlaylistsScreen extends StatelessWidget {
@@ -27,7 +27,11 @@ class PlaylistsScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListenableBuilder(
-        listenable: Listenable.merge([playlists, Library.instance, Appearance.instance]),
+        listenable: Listenable.merge([
+          playlists,
+          Library.instance,
+          Appearance.instance,
+        ]),
         builder: (context, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -42,19 +46,27 @@ class PlaylistsScreen extends StatelessWidget {
             Expanded(
               child: playlists.items.isEmpty
                   ? Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.queue_music_rounded,
-                            size: 64, color: AppColors.textSecondary),
-                        const SizedBox(height: 12),
-                        const Text('No playlists yet',
-                            style: TextStyle(color: AppColors.textSecondary)),
-                        const SizedBox(height: 16),
-                        FilledButton.tonalIcon(
-                          onPressed: () => _create(context),
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('New playlist'),
-                        ),
-                      ]),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.queue_music_rounded,
+                            size: 64,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No playlists yet',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.tonalIcon(
+                            onPressed: () => _create(context),
+                            icon: const Icon(Icons.add_rounded),
+                            label: const Text('New playlist'),
+                          ),
+                        ],
+                      ),
                     )
                   : ListView.builder(
                       itemCount: playlists.items.length,
@@ -62,16 +74,29 @@ class PlaylistsScreen extends StatelessWidget {
                         final playlist = playlists.items[i];
                         final tracks = tracksIn(playlist);
                         return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                          leading: PlaylistCover(tracks: tracks, name: playlist.name, size: 56),
-                          title: Text(playlist.name,
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(plural(tracks.length, 'song'),
-                              style: const TextStyle(color: AppColors.textSecondary)),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                          ),
+                          leading: PlaylistCover(
+                            tracks: tracks,
+                            name: playlist.name,
+                            size: 56,
+                          ),
+                          title: Text(
+                            playlist.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            plural(tracks.length, 'song'),
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
                           trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => PlaylistDetailScreen(playlistId: playlist.id),
-                          )),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  PlaylistDetailScreen(playlistId: playlist.id),
+                            ),
+                          ),
                         );
                       },
                     ),
@@ -106,26 +131,38 @@ class PlaylistDetailScreen extends StatelessWidget {
         if (playlist == null) return const Scaffold();
         final tracks = tracksIn(playlist);
         return Scaffold(
+          extendBody: true, // the list runs under the floating mini player
+          bottomNavigationBar: const FloatingMiniPlayer(),
           appBar: AppBar(
             title: Text(playlist.name),
             actions: [
               PopupMenuButton<String>(
                 onSelected: (action) async {
                   if (action == 'rename') {
-                    final name = await askForName(context,
-                        title: 'Rename playlist', initial: playlist.name, action: 'Rename');
+                    final name = await askForName(
+                      context,
+                      title: 'Rename playlist',
+                      initial: playlist.name,
+                      action: 'Rename',
+                    );
                     if (name != null) await playlists.rename(playlist, name);
                   } else if (action == 'delete') {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (c) => AlertDialog(
                         title: Text('Delete "${playlist.name}"?'),
-                        content: const Text('Your song files are not affected.'),
+                        content: const Text(
+                          'Your song files are not affected.',
+                        ),
                         actions: [
                           TextButton(
-                              onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                            onPressed: () => Navigator.pop(c, false),
+                            child: const Text('Cancel'),
+                          ),
                           FilledButton(
-                              onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+                            onPressed: () => Navigator.pop(c, true),
+                            child: const Text('Delete'),
+                          ),
                         ],
                       ),
                     );
@@ -137,37 +174,45 @@ class PlaylistDetailScreen extends StatelessWidget {
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'rename', child: Text('Rename')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete playlist')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Delete playlist'),
+                  ),
                 ],
               ),
             ],
           ),
-          body: withGlassGlow(Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PlayShuffleButtons(
-                onPlay: tracks.isEmpty
-                    ? null
-                    : () => player.playTracks(tracks, index: 0, shuffle: false),
-                onShuffle: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true),
-              ),
-              Expanded(
-                child: tracks.isEmpty
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(32),
-                          child: Text(
-                            'Long-press a song in your library, or tap ≡+ on the '
-                            'Now Playing screen, to add it here.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.textSecondary),
+          body: withGlassGlow(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PlayShuffleButtons(
+                  onPlay: tracks.isEmpty
+                      ? null
+                      : () =>
+                            player.playTracks(tracks, index: 0, shuffle: false),
+                  onShuffle: tracks.isEmpty
+                      ? null
+                      : () => player.playTracks(tracks, shuffle: true),
+                ),
+                Expanded(
+                  child: tracks.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Text(
+                              'Long-press a song in your library, or tap ≡+ on the '
+                              'Now Playing screen, to add it here.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
                           ),
-                        ),
-                      )
-                    : _PlaylistTracks(playlist: playlist, tracks: tracks),
-              ),
-            ],
-          )),
+                        )
+                      : _PlaylistTracks(playlist: playlist, tracks: tracks),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -185,6 +230,10 @@ class _PlaylistTracks extends StatelessWidget {
     final playlists = Playlists.instance;
     final library = Library.instance;
     return ReorderableListView.builder(
+      // Room for the floating mini player at the bottom.
+      padding: EdgeInsets.only(
+        bottom: 16 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: tracks.length,
       buildDefaultDragHandles: false,
       onReorderItem: (oldIndex, newIndex) {
@@ -209,26 +258,34 @@ class _PlaylistTracks extends StatelessWidget {
           onDismissed: (_) => playlists.removeTrack(playlist, track.id),
           child: ListTile(
             contentPadding: const EdgeInsets.only(left: 16, right: 4),
-            leading: Artwork(imagePath: track.artworkPath, size: 48, name: track.title),
-            title: Text(track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(library.artistName(track.artistId),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.textSecondary)),
+            leading: Artwork(
+              imagePath: track.artworkPath,
+              size: 48,
+              name: track.title,
+            ),
+            title: Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              library.artistName(track.artistId),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
             trailing: ReorderableDragStartListener(
               index: i,
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.all(12),
-                child: Icon(Icons.drag_handle_rounded, color: AppColors.textSecondary),
+                child: Icon(
+                  Icons.drag_handle_rounded,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
-            onTap: () {
-              Player.instance.playTracks(tracks, index: i);
-              openNowPlaying(context);
-            },
+            onTap: () => Player.instance.playTracks(tracks, index: i),
           ),
         );
       },

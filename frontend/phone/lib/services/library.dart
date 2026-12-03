@@ -23,11 +23,11 @@ enum SortMode { title, artist, recentlyAdded, mostPlayed }
 // Gives each SortMode a human-readable name for the sort menu.
 extension SortModeLabel on SortMode {
   String get label => switch (this) {
-        SortMode.title => 'Title',
-        SortMode.artist => 'Artist',
-        SortMode.recentlyAdded => 'Recently added',
-        SortMode.mostPlayed => 'Most played',
-      };
+    SortMode.title => 'Title',
+    SortMode.artist => 'Artist',
+    SortMode.recentlyAdded => 'Recently added',
+    SortMode.mostPlayed => 'Most played',
+  };
 }
 
 // Only files ending in one of these are treated as songs.
@@ -47,9 +47,9 @@ class Library extends ChangeNotifier {
   Library._();
   static final Library instance = Library._();
 
-  late String baseDir;       // The app's data folder (holds app/ for the backend)
-  late Directory musicDir;   // The songs: the backend's music folder (<baseDir>/testing/app/music)
-  late Directory _artDir;    // Where we cache cover images pulled out of the files
+  late String baseDir; // The app's data folder (holds app/ for the backend)
+  late Directory musicDir; // The songs: the backend's music folder (<baseDir>/testing/app/music)
+  late Directory _artDir; // Where we cache cover images pulled out of the files
 
   // The data the screens show.
   List<Track> _tracks = [];
@@ -60,24 +60,21 @@ class Library extends ChangeNotifier {
   // searching through the whole list every time.
   final _trackById = <String, Track>{};
   final _albumById = <String, Album>{};
-  final _albumTracks = <String, List<Track>>{};   // albumId  -> its tracks
-  final _artistTracks = <String, List<Track>>{};  // artistId -> their tracks
-  final _artistNames = <String, String>{};        // artistId -> display name
+  final _albumTracks = <String, List<Track>>{}; // albumId  -> its tracks
+  final _artistTracks = <String, List<Track>>{}; // artistId -> their tracks
+  final _artistNames = <String, String>{}; // artistId -> display name
 
   SortMode _sortMode = SortMode.title;
-  // Songs that arrived from another device and haven't been played yet
-  // (they get a "NEW" tag). Saved, so the tag survives restarting the app.
-  Set<String> _newIds = {};
-  static const _newPrefsKey = 'new_from_sync';
-  bool scanning = true;           // true while the folder is being read (shows a spinner)
-  bool _scanInProgress = false;   // stops two scans from running at the same time
+  bool scanning = true; // true while the folder is being read (shows a spinner)
+  bool _scanInProgress = false; // stops two scans from running at the same time
 
   // Read-only access for the screens (they can look but not change the lists).
   // Songs deleted a moment ago: hidden from the Songs list while the
   // "Deleted • Undo" message is up; the file is only removed afterwards.
   final _hidden = <String>{};
-  List<Track> get tracks =>
-      _hidden.isEmpty ? _tracks : _tracks.where((t) => !_hidden.contains(t.id)).toList();
+  List<Track> get tracks => _hidden.isEmpty
+      ? _tracks
+      : _tracks.where((t) => !_hidden.contains(t.id)).toList();
   List<Album> get albums => _albums;
   List<Artist> get artists => _artists;
   SortMode get sortMode => _sortMode;
@@ -85,8 +82,10 @@ class Library extends ChangeNotifier {
   // Helpers so screens can turn an id into something they can display.
   Track? trackById(String id) => _trackById[id];
   Album? albumById(String id) => _albumById[id];
-  String artistName(String artistId) => _artistNames[artistId] ?? 'Unknown Artist';
-  String albumTitle(String albumId) => _albumById[albumId]?.title ?? 'Unknown Album';
+  String artistName(String artistId) =>
+      _artistNames[artistId] ?? 'Unknown Artist';
+  String albumTitle(String albumId) =>
+      _albumById[albumId]?.title ?? 'Unknown Album';
 
   /// Songs on an album, in disc/track order.
   List<Track> tracksOf(Album album) => _albumTracks[album.id] ?? const [];
@@ -102,7 +101,8 @@ class Library extends ChangeNotifier {
 
   /// A track with cover art to stand in for an album/artist picture.
   Track? coverFor(List<Track> tracks) =>
-      tracks.where((t) => t.artworkPath != null).firstOrNull ?? tracks.firstOrNull;
+      tracks.where((t) => t.artworkPath != null).firstOrNull ??
+      tracks.firstOrNull;
 
   /// Runs once at startup: finds/creates the Music folder and loads the
   /// saved sort choice.
@@ -114,7 +114,7 @@ class Library extends ChangeNotifier {
     // backend and the app see the same files.
     final base = Platform.isAndroid
         ? (await getExternalStorageDirectory() ??
-            await getApplicationDocumentsDirectory())
+              await getApplicationDocumentsDirectory())
         : await getApplicationDocumentsDirectory();
     baseDir = base.path;
     musicDir = Directory(Backend.musicFolderIn(baseDir));
@@ -123,16 +123,16 @@ class Library extends ChangeNotifier {
     await _checkWritable();
     // Songs the other device sends, renames or deletes during a sync.
     Backend.instance.onFilesChanged = scan;
-    Backend.instance.onSongReceived = markNew;
 
-    _artDir = Directory(p.join((await getApplicationCacheDirectory()).path, 'art'));
+    _artDir = Directory(
+      p.join((await getApplicationCacheDirectory()).path, 'art'),
+    );
     await _artDir.create(recursive: true);
 
     // SharedPreferences = small key/value storage that survives app restarts.
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getInt('sortMode') ?? 0;
     _sortMode = SortMode.values[saved.clamp(0, SortMode.values.length - 1)];
-    _newIds = prefs.getStringList(_newPrefsKey)?.toSet() ?? {};
   }
 
   /// Older versions kept songs in `baseDir/music` (and 1.2 in
@@ -151,14 +151,22 @@ class Library extends ChangeNotifier {
       try {
         await for (final entity in old.list()) {
           final target = p.join(musicDir.path, p.basename(entity.path));
-          if (await FileSystemEntity.type(target) != FileSystemEntityType.notFound) continue;
+          if (await FileSystemEntity.type(target) !=
+              FileSystemEntityType.notFound)
+            continue;
           await entity.rename(target);
           moved++;
         }
         if (await old.list().isEmpty) await old.delete();
-        AppLog.instance.info('Moved $moved item(s) from $path to the music folder');
+        AppLog.instance.info(
+          'Moved $moved item(s) from $path to the music folder',
+        );
       } catch (e, st) {
-        AppLog.instance.error('Could not move the old music folder $path', e, st);
+        AppLog.instance.error(
+          'Could not move the old music folder $path',
+          e,
+          st,
+        );
       }
     }
   }
@@ -174,9 +182,11 @@ class Library extends ChangeNotifier {
       await probe.delete();
     } catch (e) {
       AppLog.instance.warning(
-          'Music folder is not writable, so Import songs will fail. '
-          'Fix: uninstall the app, delete ${musicDir.path} from a computer, '
-          'then reinstall.', e);
+        'Music folder is not writable, so Import songs will fail. '
+        'Fix: uninstall the app, delete ${musicDir.path} from a computer, '
+        'then reinstall.',
+        e,
+      );
     }
   }
 
@@ -197,8 +207,10 @@ class Library extends ChangeNotifier {
       _build(result.files);
       _sort();
       // Record what happened so testers' logs show it.
-      AppLog.instance.info('Scanned Music folder: ${_tracks.length} songs, '
-          '${_albums.length} albums in ${watch.elapsedMilliseconds} ms');
+      AppLog.instance.info(
+        'Scanned Music folder: ${_tracks.length} songs, '
+        '${_albums.length} albums in ${watch.elapsedMilliseconds} ms',
+      );
       for (final problem in result.problems) {
         AppLog.instance.warning(problem);
       }
@@ -227,12 +239,14 @@ class Library extends ChangeNotifier {
     final backend = Backend.instance;
     if (backend.available) {
       if (backend.isSyncing) {
-        backend.deleteProblem = 'A sync is running. Delete it when the sync is done.';
+        backend.deleteProblem =
+            'A sync is running. Delete it when the sync is done.';
         return false;
       }
       if (!await backend.delete(track.id)) return false;
-      AppLog.instance.info('Deleted "${track.id}" (backend will tell the other device)');
-      clearNew(track.id);
+      AppLog.instance.info(
+        'Deleted "${track.id}" (backend will tell the other device)',
+      );
       await scan();
       return true;
     }
@@ -244,7 +258,6 @@ class Library extends ChangeNotifier {
       return false;
     }
     AppLog.instance.info('Deleted "${track.id}" on this device only');
-    clearNew(track.id);
     await scan();
     return true;
   }
@@ -257,27 +270,6 @@ class Library extends ChangeNotifier {
   /// Shows it again ("Undo", or the delete is done and it's gone anyway).
   void unhideTrack(String trackId) {
     if (_hidden.remove(trackId)) notifyListeners();
-  }
-
-  /// True for a song that arrived by sync and hasn't been played yet.
-  bool isNew(String trackId) => _newIds.contains(trackId);
-
-  /// A song arrived from the other device. Its id is its path inside the
-  /// Music folder; received songs are saved at the top of it, so that's the
-  /// file name.
-  void markNew(String trackId) {
-    if (_newIds.add(trackId)) _saveNew();
-  }
-
-  /// The song was played (or deleted): drop its "NEW" tag.
-  void clearNew(String trackId) {
-    if (_newIds.remove(trackId)) _saveNew();
-  }
-
-  void _saveNew() {
-    notifyListeners();
-    SharedPreferences.getInstance()
-        .then((prefs) => prefs.setStringList(_newPrefsKey, _newIds.toList()));
   }
 
   /// Changes the Songs tab order and remembers the choice for next time.
@@ -328,7 +320,8 @@ class Library extends ChangeNotifier {
       // Pick who the album belongs to: the "album artist" tag if a file has
       // it, otherwise the one artist on every song, otherwise "Various Artists".
       final artistNames = group.map((f) => f.artist.toLowerCase()).toSet();
-      final albumArtist = group.map((f) => f.albumArtist).nonNulls.firstOrNull ??
+      final albumArtist =
+          group.map((f) => f.albumArtist).nonNulls.firstOrNull ??
           (artistNames.length == 1 ? group.first.artist : 'Various Artists');
       final cover = group.map((f) => f.artPath).nonNulls.firstOrNull;
 
@@ -384,7 +377,8 @@ class Library extends ChangeNotifier {
     _tracks = tracks;
     _albums = albums..sort((a, b) => _cmp(a.title, b.title));
     _artists = [
-      for (final id in _artistTracks.keys) Artist(id: id, name: _artistNames[id]!),
+      for (final id in _artistTracks.keys)
+        Artist(id: id, name: _artistNames[id]!),
     ]..sort((a, b) => _cmp(a.name, b.name));
   }
 
@@ -399,19 +393,26 @@ class Library extends ChangeNotifier {
           return c != 0 ? c : _cmp(a.title, b.title);
         });
       case SortMode.recentlyAdded:
-        _tracks.sort((a, b) => (b.dateAdded ?? DateTime(0))
-            .compareTo(a.dateAdded ?? DateTime(0)));
+        _tracks.sort(
+          (a, b) => (b.dateAdded ?? DateTime(0)).compareTo(
+            a.dateAdded ?? DateTime(0),
+          ),
+        );
       case SortMode.mostPlayed:
         final stats = Stats.instance;
         _tracks.sort((a, b) {
-          final c = stats.of(b.id).playCount.compareTo(stats.of(a.id).playCount);
+          final c = stats
+              .of(b.id)
+              .playCount
+              .compareTo(stats.of(a.id).playCount);
           return c != 0 ? c : _cmp(a.title, b.title);
         });
     }
   }
 
   // Case-insensitive A–Z comparison ("apple" and "Apple" sort together).
-  static int _cmp(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+  static int _cmp(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
 }
 
 /// What the background scan reads from one file. It's a plain data holder
@@ -449,13 +450,17 @@ class _ScannedFile {
 /// Runs in a background isolate so large folders don't freeze the UI.
 /// Returns the songs it read, plus a message for each file it had trouble with.
 ({List<_ScannedFile> files, List<String> problems}) _scanFolder(
-    String musicPath, String artPath) {
+  String musicPath,
+  String artPath,
+) {
   final results = <_ScannedFile>[];
   final problems = <String>[];
   final files = Directory(musicPath)
       .listSync(recursive: true, followLinks: false)
       .whereType<File>()
-      .where((f) => audioExtensions.contains(p.extension(f.path).toLowerCase()));
+      .where(
+        (f) => audioExtensions.contains(p.extension(f.path).toLowerCase()),
+      );
 
   for (final file in files) {
     final modified = file.lastModifiedSync();
@@ -479,28 +484,34 @@ class _ScannedFile {
     } catch (e) {
       // Unreadable or untagged file: fall back to the file name, but note it
       // in the debug log.
-      problems.add('Could not read tags of "${p.relative(file.path, from: musicPath)}": $e');
+      problems.add(
+        'Could not read tags of "${p.relative(file.path, from: musicPath)}": $e',
+      );
     }
 
     // No tags: many downloads are named "Artist - Title.mp3", so use that.
     final guess = guessFromFileName(p.basenameWithoutExtension(file.path));
-    results.add(_ScannedFile(
-      path: file.path,
-      // Forward slashes on every platform so ids match across devices.
-      relativePath: p.posix.joinAll(p.split(p.relative(file.path, from: musicPath))),
-      title: _orElse(title, guess.title),
-      artist: _orElse(artist, guess.artist ?? 'Unknown Artist'),
-      album: _orElse(album, 'Unknown Album'),
-      albumArtist: (albumArtist == null || albumArtist.trim().isEmpty)
-          ? null
-          : albumArtist.trim(),
-      year: year,
-      trackNumber: trackNumber,
-      discNumber: discNumber,
-      durationSeconds: duration?.inSeconds ?? 0,
-      artPath: cover,
-      modified: modified,
-    ));
+    results.add(
+      _ScannedFile(
+        path: file.path,
+        // Forward slashes on every platform so ids match across devices.
+        relativePath: p.posix.joinAll(
+          p.split(p.relative(file.path, from: musicPath)),
+        ),
+        title: _orElse(title, guess.title),
+        artist: _orElse(artist, guess.artist ?? 'Unknown Artist'),
+        album: _orElse(album, 'Unknown Album'),
+        albumArtist: (albumArtist == null || albumArtist.trim().isEmpty)
+            ? null
+            : albumArtist.trim(),
+        year: year,
+        trackNumber: trackNumber,
+        discNumber: discNumber,
+        durationSeconds: duration?.inSeconds ?? 0,
+        artPath: cover,
+        modified: modified,
+      ),
+    );
   }
   return (files: results, problems: problems);
 }
@@ -518,9 +529,12 @@ class _ScannedFile {
   // Extras like "(Official Video)", "[Lyrics]", "(Audio)", "(HQ)".
   base = base
       .replaceAll(
-          RegExp(r'\s*[\(\[][^\)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hq|hd|4k)\b[^\)\]]*[\)\]]',
-              caseSensitive: false),
-          '')
+        RegExp(
+          r'\s*[\(\[][^\)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hq|hd|4k)\b[^\)\]]*[\)\]]',
+          caseSensitive: false,
+        ),
+        '',
+      )
       .trim();
   // "Artist - Title" (also with an en/em dash).
   final parts = base.split(RegExp(r'\s+[-–—]\s+'));
@@ -539,7 +553,11 @@ String _orElse(String? value, String fallback) =>
 /// can load it from a file. The file name is an md5 hash of the song path,
 /// so each song always maps to the same image file.
 String? _saveCover(
-    List<Picture> pictures, String songPath, DateTime modified, String artPath) {
+  List<Picture> pictures,
+  String songPath,
+  DateTime modified,
+  String artPath,
+) {
   if (pictures.isEmpty) return null;
   final picture = pictures.firstWhere(
     (pic) => pic.pictureType == PictureType.coverFront,

@@ -38,61 +38,80 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         builder: (context, _) {
           final q = _query.trim().toLowerCase();
           final albums = library.albums
-              .where((a) =>
-                  q.isEmpty ||
-                  a.title.toLowerCase().contains(q) ||
-                  library.artistName(a.artistId).toLowerCase().contains(q))
+              .where(
+                (a) =>
+                    q.isEmpty ||
+                    a.title.toLowerCase().contains(q) ||
+                    library.artistName(a.artistId).toLowerCase().contains(q),
+              )
               .toList();
           // Every song from the visible albums, for the Play / Shuffle buttons.
           final allTracks = [for (final a in albums) ...library.tracksOf(a)];
 
           // CustomScrollView + "slivers" lets the title, search bar, buttons
           // and grid all scroll together as one page.
-          return CustomScrollView(slivers: [
-            const SliverToBoxAdapter(child: PageTitle('Albums')),
-            SliverToBoxAdapter(
-              child: LibrarySearchBar(
-                controller: _search,
-                hint: 'Search albums',
-                onChanged: (v) => setState(() => _query = v),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: PlayShuffleButtons(
-                onPlay: allTracks.isEmpty
-                    ? null
-                    : () => Player.instance.playTracks(allTracks, index: 0, shuffle: false),
-                onShuffle: allTracks.isEmpty
-                    ? null
-                    : () => Player.instance.playTracks(allTracks, shuffle: true),
-              ),
-            ),
-            if (albums.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(library.albums.isEmpty ? 'No albums yet' : 'No matches',
-                      style: const TextStyle(color: AppColors.textSecondary)),
+          return CustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(child: PageTitle('Albums')),
+              SliverToBoxAdapter(
+                child: LibrarySearchBar(
+                  controller: _search,
+                  hint: 'Search albums',
+                  onChanged: (v) => setState(() => _query = v),
                 ),
-              )
-            else
-              SliverPadding(
-                // Extra bottom room when the grid runs under the bottom bar (Glass style).
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.paddingOf(context).bottom),
-                sliver: SliverGrid.builder(
-                  // Cards are at most 220px wide: 2 columns on a phone,
-                  // more on a tablet, automatically.
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 220,
-                    mainAxisSpacing: 20,
-                    crossAxisSpacing: 16,
-                    childAspectRatio: 0.74,
+              ),
+              SliverToBoxAdapter(
+                child: PlayShuffleButtons(
+                  onPlay: allTracks.isEmpty
+                      ? null
+                      : () => Player.instance.playTracks(
+                          allTracks,
+                          index: 0,
+                          shuffle: false,
+                        ),
+                  onShuffle: allTracks.isEmpty
+                      ? null
+                      : () => Player.instance.playTracks(
+                          allTracks,
+                          shuffle: true,
+                        ),
+                ),
+              ),
+              if (albums.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Text(
+                      library.albums.isEmpty ? 'No albums yet' : 'No matches',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
                   ),
-                  itemCount: albums.length,
-                  itemBuilder: (context, i) => _AlbumCard(album: albums[i]),
+                )
+              else
+                SliverPadding(
+                  // Extra bottom room when the grid runs under the bottom bar (Glass style).
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    16 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  sliver: SliverGrid.builder(
+                    // Cards are at most 220px wide: 2 columns on a phone,
+                    // more on a tablet, automatically.
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 220,
+                          mainAxisSpacing: 20,
+                          crossAxisSpacing: 16,
+                          childAspectRatio: 0.74,
+                        ),
+                    itemCount: albums.length,
+                    itemBuilder: (context, i) => _AlbumCard(album: albums[i]),
+                  ),
                 ),
-              ),
-          ]);
+            ],
+          );
         },
       ),
     );
@@ -120,16 +139,25 @@ class _AlbumCard extends StatelessWidget {
         builder: (context, constraints) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Artwork(imagePath: album.artworkUrl, size: constraints.maxWidth, radius: 10, name: album.title),
+            Artwork(
+              imagePath: album.artworkUrl,
+              size: constraints.maxWidth,
+              radius: 10,
+              name: album.title,
+            ),
             const SizedBox(height: 8),
-            Text(album.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            Text(_albumLine(album),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.textSecondary, fontSize: 14)),
+            Text(
+              album.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              _albumLine(album),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+            ),
           ],
         ),
       ),
@@ -141,17 +169,19 @@ class _AlbumCard extends StatelessWidget {
 void openAlbum(BuildContext context, Album album) {
   final tracks = Library.instance.tracksOf(album);
   final totalSeconds = tracks.fold(0, (sum, t) => sum + t.durationSeconds);
-  Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => CollectionScreen(
-      title: album.title,
-      subtitle: [
-        _albumLine(album),
-        plural(tracks.length, 'song'),
-        if (totalSeconds > 0) '${max(1, totalSeconds ~/ 60)} min',
-      ].join('  •  '),
-      imagePath: album.artworkUrl,
-      tracks: tracks,
-      showTrackNumbers: true,
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => CollectionScreen(
+        title: album.title,
+        subtitle: [
+          _albumLine(album),
+          plural(tracks.length, 'song'),
+          if (totalSeconds > 0) '${max(1, totalSeconds ~/ 60)} min',
+        ].join('  •  '),
+        imagePath: album.artworkUrl,
+        tracks: tracks,
+        showTrackNumbers: true,
+      ),
     ),
-  ));
+  );
 }

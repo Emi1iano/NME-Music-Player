@@ -3,14 +3,14 @@ class Album {
   final String id;
   final String title;
   final String artistId;
-  final String? artworkUrl;     // The '?' means artwork is optional (can be null).
+  final String? artworkUrl; // The '?' means artwork is optional (can be null).
   final int releaseYear;
 
   Album({
     required this.id,
     required this.title,
     required this.artistId,
-    this.artworkUrl,            // Not required because some albums may lack cover art.
+    this.artworkUrl, // Not required because some albums may lack cover art.
     required this.releaseYear,
   });
 

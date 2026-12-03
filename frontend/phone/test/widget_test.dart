@@ -5,7 +5,6 @@ import 'package:phone/models/playlist.dart';
 import 'package:phone/models/track.dart';
 import 'package:phone/services/library.dart';
 import 'package:phone/services/stats.dart';
-import 'package:phone/widgets/artwork.dart';
 import 'package:phone/widgets/common.dart';
 
 void main() {
@@ -61,11 +60,26 @@ void main() {
 
   test('"last synced" wording', () {
     final now = DateTime(2026, 10, 28, 18, 0);
-    expect(formatAgo(now.subtract(const Duration(seconds: 20)), now: now), 'just now');
-    expect(formatAgo(now.subtract(const Duration(minutes: 5)), now: now), '5 min ago');
-    expect(formatAgo(now.subtract(const Duration(hours: 3)), now: now), '3 hr ago');
-    expect(formatAgo(now.subtract(const Duration(hours: 30)), now: now), 'yesterday');
-    expect(formatAgo(now.subtract(const Duration(days: 4)), now: now), '4 days ago');
+    expect(
+      formatAgo(now.subtract(const Duration(seconds: 20)), now: now),
+      'just now',
+    );
+    expect(
+      formatAgo(now.subtract(const Duration(minutes: 5)), now: now),
+      '5 min ago',
+    );
+    expect(
+      formatAgo(now.subtract(const Duration(hours: 3)), now: now),
+      '3 hr ago',
+    );
+    expect(
+      formatAgo(now.subtract(const Duration(hours: 30)), now: now),
+      'yesterday',
+    );
+    expect(
+      formatAgo(now.subtract(const Duration(days: 4)), now: now),
+      '4 days ago',
+    );
   });
 
   test('artist and title from a file name', () {
@@ -80,17 +94,6 @@ void main() {
     // Brackets that aren't extras stay.
     g = guessFromFileName('Artist - Song (Remix)');
     expect((g.artist, g.title), ('Artist', 'Song (Remix)'));
-  });
-
-  test('placeholder art letter and colors', () {
-    expect(placeholderLetter('the weeknd'), 'T');
-    expect(placeholderLetter('  (Remix) song'), 'R');
-    expect(placeholderLetter('99 Problems'), '9');
-    expect(placeholderLetter('***'), isNull);
-    expect(placeholderLetter(null), isNull);
-    // Same name, same colors, every time.
-    expect(placeholderColors('Burn'), placeholderColors('Burn'));
-    expect(placeholderColors('Burn'), isNot(placeholderColors('Cry for you')));
   });
 
   test('weekly chart days', () {

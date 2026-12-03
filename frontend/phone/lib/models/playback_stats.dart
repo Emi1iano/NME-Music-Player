@@ -1,9 +1,9 @@
 // Stores listening metrics synced across devices.
 class PlaybackStats {
-  final String trackId;        // Links these stats to a specific Track
-  final int playCount;          // Total number of times played
-  final int playtimeSeconds;    // Total seconds listened
-  final DateTime? lastPlayed;   // Timestamp of the last play event (optional)
+  final String trackId; // Links these stats to a specific Track
+  final int playCount; // Total number of times played
+  final int playtimeSeconds; // Total seconds listened
+  final DateTime? lastPlayed; // Timestamp of the last play event (optional)
 
   PlaybackStats({
     required this.trackId,
@@ -27,14 +27,18 @@ class PlaybackStats {
 
   // Converts a PlaybackStats object back into a Map for saving/sending.
   Map<String, dynamic> toMap() => {
-        'trackId': trackId,
-        'playCount': playCount,
-        'playtimeSeconds': playtimeSeconds,
-        'lastPlayed': lastPlayed?.toIso8601String(),
-      };
+    'trackId': trackId,
+    'playCount': playCount,
+    'playtimeSeconds': playtimeSeconds,
+    'lastPlayed': lastPlayed?.toIso8601String(),
+  };
 
   // Fields are final, so updates create a changed copy.
-  PlaybackStats copyWith({int? playCount, int? playtimeSeconds, DateTime? lastPlayed}) {
+  PlaybackStats copyWith({
+    int? playCount,
+    int? playtimeSeconds,
+    DateTime? lastPlayed,
+  }) {
     return PlaybackStats(
       trackId: trackId,
       playCount: playCount ?? this.playCount,
