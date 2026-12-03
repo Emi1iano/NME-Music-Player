@@ -45,6 +45,8 @@ class AudioEngine {
     _clock.reset();
   }
 
+  Future<void> setVolume(double v) async {}
+
   Future<void> stop() async {
     _base = Duration.zero;
     _clock

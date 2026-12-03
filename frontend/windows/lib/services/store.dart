@@ -17,6 +17,10 @@ class Store extends ChangeNotifier {
   final _known = <String>{};
   final _pending = <String>{};
   int totalSecs = 0;
+  final songSecs = <String, int>{}; // listening time per song
+  // What the other devices sent at the last sync (the backend's table).
+  final otherPlays = <String, int>{};
+  final otherSecs = <String, int>{};
   String? key;
   String status = 'Not connected';
   String folder = ''; // the backend's music folder (fixed)
@@ -65,12 +69,46 @@ class Store extends ChangeNotifier {
     _known.addAll(_p!.getStringList('known') ?? const []);
     _pending.addAll(_p!.getStringList('pending') ?? const []);
     totalSecs = _p!.getInt('secs') ?? 0;
+    final ss = _p!.getString('songSecs');
+    if (ss != null) (jsonDecode(ss) as Map).forEach((k, v) => songSecs[k] = v as int);
     final problem = await MusicSync.init();
     if (problem != null) status = problem;
     folder = MusicSync.defaultFolder();
     key = await MusicSync.readKey() ?? await MusicSync.newKey();
     await rescan();
+    refreshDeviceStats();
   }
+
+  /// Reads the other devices' play numbers from the backend's song table.
+  void refreshDeviceStats() {
+    otherPlays.clear();
+    otherSecs.clear();
+    for (final e in MusicSync.readTable()) {
+      if (e.removed || e.path.isEmpty) continue;
+      if (e.otherPlays > 0) otherPlays[e.path] = e.otherPlays;
+      if (e.otherSeconds > 0) otherSecs[e.path] = e.otherSeconds;
+    }
+    notifyListeners();
+  }
+
+  /// Songs played on the other devices, and the time they listened.
+  int get otherDevicePlays => otherPlays.values.fold(0, (a, b) => a + b);
+  String get listenedElsewhere {
+    final t = otherSecs.values.fold(0, (a, b) => a + b);
+    return '${t ~/ 3600}h ${(t % 3600) ~/ 60}m';
+  }
+
+  /// Top 10 by plays on all devices together.
+  List<({String path, int here, int other})> get topAll {
+    final paths = {...counts.keys, ...otherPlays.keys};
+    final rows = [
+      for (final p in paths) (path: p, here: counts[p] ?? 0, other: otherPlays[p] ?? 0)
+    ]..sort((a, b) => (b.here + b.other).compareTo(a.here + a.other));
+    return rows.where((r) => r.here + r.other > 0).take(10).toList();
+  }
+
+  /// Changes (deletes, removals, renames) waiting for the next sync.
+  PendingChanges get pendingChanges => MusicSync.pendingChanges();
 
   /// Rebuilds the library from the music folder (demo songs on web), and
   /// tells the backend about songs it hasn't seen yet so the next sync sends them.
@@ -113,6 +151,7 @@ class Store extends ChangeNotifier {
     _p?.setStringList('known', _known.toList());
     _p?.setStringList('pending', _pending.toList());
     _p?.setInt('secs', totalSecs);
+    _p?.setString('songSecs', jsonEncode(songSecs));
   }
 
   // ---- stats
@@ -151,6 +190,8 @@ class Store extends ChangeNotifier {
     if (paused || ended || !_audio.playing) return;
     totalSecs++;
     _heardSecs++;
+    final heard = playing?.path;
+    if (heard != null) songSecs[heard] = (songSecs[heard] ?? 0) + 1;
     final total = _audio.duration.inMilliseconds / 1000;
     final song = playing;
     if (!_counted && song != null && total > 0 && _heardSecs >= total / 2) {
@@ -206,6 +247,19 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// Player volume, 0.0 (silent) to 1.0 (full).
+  double volume = 1.0;
+  double _volumeBeforeMute = 1.0;
+
+  void setVolume(double v) {
+    volume = v.clamp(0.0, 1.0);
+    if (volume > 0) _volumeBeforeMute = volume;
+    _audio.setVolume(volume);
+    notifyListeners();
+  }
+
+  void toggleMute() => setVolume(volume > 0 ? 0 : _volumeBeforeMute);
+
   void seek(Duration to) {
     _audio.seek(to);
     notifyListeners();
@@ -249,6 +303,7 @@ class Store extends ChangeNotifier {
     }
     library.remove(s);
     counts.remove(s.path);
+    songSecs.remove(s.path);
     for (final l in playlists.values) {
       l.remove(s.path);
     }
@@ -263,7 +318,7 @@ class Store extends ChangeNotifier {
     _save();
     notifyListeners();
     try {
-      await MusicSync.deleteFile(folder, s.path);
+      await MusicSync.deleteSong(folder, s.path);
       status = 'Deleted ${s.title}';
     } catch (e) {
       status = 'Couldn\'t delete ${s.title}: $e';
@@ -276,6 +331,121 @@ class Store extends ChangeNotifier {
     _save();
     notifyListeners();
   }
+
+  // ---- rename / remove
+  /// Renames the song's file to [newTitle] (the extension stays). The other
+  /// device gets the new name at the next sync.
+  Future<void> renameSong(Song s, String newTitle) async {
+    if (syncing) {
+      status = 'Wait for the sync to finish before renaming songs';
+      notifyListeners();
+      return;
+    }
+    final title = newTitle.trim();
+    final dot = s.path.lastIndexOf('.');
+    final ext = dot > s.path.lastIndexOf('/') ? s.path.substring(dot) : '';
+    if (title.isEmpty || RegExp(r'[\\/:*?"<>|]').hasMatch(title) || title.endsWith('.')) {
+      status = 'That name can\'t be used for a file';
+      notifyListeners();
+      return;
+    }
+    if (title == s.title) return;
+    final newFile = '$title$ext';
+    if (playing == s) {
+      _t?.cancel();
+      playing = null;
+      paused = false;
+      ended = false;
+      await _audio.stop(); // Windows can't rename a file the player has open
+    }
+    final ok = await MusicSync.renameSong(s.path, newFile);
+    if (!ok) {
+      status = 'Couldn\'t rename ${s.title} (a song with that name may exist, or it already has '
+          'a change waiting - sync first)';
+      notifyListeners();
+      return;
+    }
+    final slash = s.path.lastIndexOf('/');
+    final newPath = slash < 0 ? newFile : '${s.path.substring(0, slash + 1)}$newFile';
+    final i = library.indexOf(s);
+    if (i >= 0) library[i] = Song(newPath, title);
+    void move<T>(Map<String, T> m) {
+      final v = m.remove(s.path);
+      if (v != null) m[newPath] = v;
+    }
+
+    move(counts);
+    move(songSecs);
+    for (final l in playlists.values) {
+      final k = l.indexOf(s.path);
+      if (k >= 0) l[k] = newPath;
+    }
+    if (_known.remove(s.path)) _known.add(newPath);
+    if (_pending.remove(s.path)) _pending.add(newPath);
+    status = 'Renamed to $title';
+    _save();
+    refreshDeviceStats();
+  }
+
+  /// Takes the song out of the library but keeps its file (the backend moves it
+  /// to its "removed" folder). The other device removes it at the next sync.
+  Future<void> removeSong(Song s) async {
+    if (syncing) {
+      status = 'Wait for the sync to finish before removing songs';
+      notifyListeners();
+      return;
+    }
+    if (playing == s) {
+      _t?.cancel();
+      playing = null;
+      paused = false;
+      ended = false;
+      await _audio.stop();
+    }
+    final ok = await MusicSync.removeSong(s.path);
+    if (!ok) {
+      status = 'Couldn\'t remove ${s.title} (it may already have a change waiting - sync first)';
+      notifyListeners();
+      return;
+    }
+    library.remove(s);
+    for (final l in playlists.values) {
+      l.remove(s.path);
+    }
+    _known.remove(s.path);
+    _pending.remove(s.path);
+    status = 'Removed ${s.title} (a copy is kept in the removed folder)';
+    _save();
+    refreshDeviceStats();
+  }
+
+  /// Has the backend scan the music folder again, then rebuilds the library.
+  Future<void> rescanAll() async {
+    if (syncing) return;
+    status = 'Scanning...';
+    notifyListeners();
+    final ok = await MusicSync.rescanBackend();
+    await rescan();
+    refreshDeviceStats();
+    status = ok ? 'Scan finished - ${library.length} song(s)' : 'The scan failed';
+    notifyListeners();
+  }
+
+  /// Forgets the backend's table, changes and paths and scans again.
+  Future<void> resetSyncData() async {
+    if (syncing) return;
+    status = 'Resetting...';
+    notifyListeners();
+    final ok = await MusicSync.resetSyncData();
+    _known.clear();
+    _pending.clear();
+    await rescan();
+    refreshDeviceStats();
+    status = ok ? 'Sync data reset' : 'Couldn\'t reset the sync data';
+    notifyListeners();
+  }
+
+  Future<void> openRemovedFolder() => MusicSync.openRemovedFolder();
 
   /// Forgets the backend's table and changes, then adds the pending songs again.
   Future<void> _rebuildIndex() async {
@@ -341,9 +511,7 @@ class Store extends ChangeNotifier {
     syncing = true;
     status = 'Starting...';
     notifyListeners();
-    // The backend's changes must match what we think is pending, or a sync
-    // could send the wrong songs (or stop on a song that's gone).
-    if (MusicSync.pendingAdds() != _pending.length) await _rebuildIndex();
+    await _sendStats();
     var outcome = const SyncOutcome(message: '');
     try {
       outcome = await MusicSync.sync(
@@ -365,6 +533,17 @@ class Store extends ChangeNotifier {
     status = outcome.message;
     syncing = false;
     await rescan();
+    refreshDeviceStats();
+  }
+
+  /// Gives the backend this device's play counts and listening time, so the
+  /// sync passes them to the other device.
+  Future<void> _sendStats() async {
+    for (final s in List.of(library)) {
+      final plays = counts[s.path] ?? 0;
+      final secs = songSecs[s.path] ?? 0;
+      if (plays > 0 || secs > 0) await MusicSync.setStats(s.path, plays, secs);
+    }
   }
 
   Future<void> cancelSync() => MusicSync.cancel();

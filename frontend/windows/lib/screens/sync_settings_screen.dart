@@ -28,10 +28,26 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
       );
 
+  Future<void> _confirmReset(BuildContext c) async {
+    final ok = await showDialog<bool>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: const Text('Reset sync data?'),
+        content: const Text('The sync backend forgets its song list, waiting changes and the other '
+            'device\'s play numbers, then scans your music folder again. Your songs are not touched. '
+            'Use this if syncing behaves strangely.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Reset')),
+        ],
+      ),
+    );
+    if (ok == true) widget.s.resetSyncData();
+  }
+
   @override
   Widget build(BuildContext c) {
     final s = widget.s;
-    final waiting = s.pendingSongs;
 
     return Glass(
       child: ListView(children: [
@@ -83,8 +99,9 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
         ]),
         const SizedBox(height: 4),
         Text(
-          'Press Sync on both devices with the same key within 20 seconds. Each device sends '
-          'the songs added since the last sync and receives the ones it is missing.',
+          'Press Sync on both devices with the same key at about the same time. Each device sends '
+          'the songs the other one is missing, and songs deleted on one device are deleted on the '
+          'other. Play counts and listening time are shared too.',
           style: TextStyle(fontSize: 12, color: c.pal.muted),
         ),
         const Divider(height: 32),
@@ -99,21 +116,40 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
             label: const Text('Open folder'),
           ),
           OutlinedButton.icon(
-            onPressed: s.syncing || s.library.isEmpty ? null : s.sendAllAgain,
-            icon: const Icon(Icons.upload, size: 18),
-            label: const Text('Send all my songs again'),
+            onPressed: MusicSync.supported ? s.openRemovedFolder : null,
+            icon: const Icon(Icons.inventory_2_outlined, size: 18),
+            label: const Text('Open removed songs'),
+          ),
+          OutlinedButton.icon(
+            onPressed: s.syncing ? null : s.rescanAll,
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Scan for new songs'),
+          ),
+          OutlinedButton.icon(
+            onPressed: s.syncing ? null : () => _confirmReset(c),
+            icon: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Reset sync data'),
           ),
         ]),
         const SizedBox(height: 8),
+        Builder(builder: (_) {
+          final p = s.pendingChanges;
+          return Text(
+            p.total == 0
+                ? 'No deletions, removals or renames are waiting for the next sync.'
+                : 'Waiting for the next sync: ${p.deletes} deleted, ${p.removes} removed, ${p.renames} renamed.',
+            style: TextStyle(fontSize: 12, color: c.pal.muted),
+          );
+        }),
+        const SizedBox(height: 8),
         Text(
-          '$waiting song(s) waiting to be sent. Songs are only sent once; use "Send all my songs again" '
-          'to give another device the whole library. Songs received from the other device and songs '
-          'you import or drop into this folder all appear in your library.',
+          'Songs you import or drop into this folder, and songs received from the other device, all '
+          'appear in your library.',
           style: TextStyle(fontSize: 12, color: c.pal.muted),
         ),
         const SizedBox(height: 14),
         Text(
-          'The pairing server address is built into the sync backend.',
+          'The sync server address is built into the sync backend.',
           style: TextStyle(fontSize: 11, color: c.pal.muted),
         ),
       ]),

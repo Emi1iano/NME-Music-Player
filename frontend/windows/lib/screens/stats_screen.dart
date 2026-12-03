@@ -20,7 +20,8 @@ class StatsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
-    final top = s.top10;
+    final top = s.topAll;
+    final elsewhere = s.otherDevicePlays > 0;
     return Glass(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Listening', style: Theme.of(c).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
@@ -30,8 +31,16 @@ class StatsScreen extends StatelessWidget {
           const SizedBox(width: 12),
           _tile(s.listened, 'time listened'),
         ]),
+        if (elsewhere) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            _tile('${s.otherDevicePlays}', 'played on your other devices'),
+            const SizedBox(width: 12),
+            _tile(s.listenedElsewhere, 'listened on other devices'),
+          ]),
+        ],
         const SizedBox(height: 16),
-        const Text('Top 10 most played', style: TextStyle(fontWeight: FontWeight.w600)),
+        const Text('Top 10 most played (all devices)', style: TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Expanded(
           child: top.isEmpty
@@ -45,8 +54,10 @@ class StatsScreen extends StatelessWidget {
                           width: 28,
                           child: Text('${i + 1}', style: TextStyle(color: c.pal.accent, fontWeight: FontWeight.w700)),
                         ),
-                        Expanded(child: Text(s.songByPath(top[i].key).title, overflow: TextOverflow.ellipsis)),
-                        Text('${top[i].value} plays'),
+                        Expanded(child: Text(s.songByPath(top[i].path).title, overflow: TextOverflow.ellipsis)),
+                        Text(top[i].other > 0
+                            ? '${top[i].here + top[i].other} plays (${top[i].here} here, ${top[i].other} elsewhere)'
+                            : '${top[i].here} plays'),
                       ]),
                     ),
                 ]),

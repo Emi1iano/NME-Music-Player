@@ -53,3 +53,5 @@ backend/tree.zig
 backend/simple/testing2/app/
 backend/simple/.zig-cache/
 backend/simple/zig-out/
+backend/simple1/.zig-cache/
+backend/simple1/zig-out/

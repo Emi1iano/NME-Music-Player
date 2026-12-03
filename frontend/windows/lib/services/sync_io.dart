@@ -3,30 +3,31 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'sync_outcome.dart';
 
 typedef _Native = Int32 Function(Pointer<Utf8>);
 typedef _Dart = int Function(Pointer<Utf8>);
 
-/// Desktop bridge to backend.dll, Emiliano's Zig backend (backend/ in this
-/// repo, the same one the phone app uses). The app does NOT change the
-/// backend; it only speaks the backend's own command API, like the phone app:
-///   add "song.mp3"   tell the backend about a song so the next sync sends it
-///   sync [key]       pair with the other device and exchange songs
-///   sync_new_key     make a new key (saved in key.txt)
-///   testreset        forget the song table and the pending changes
+/// Desktop bridge to backend.dll, Emiliano's Zig backend (backend/simple1 in
+/// this repo). The app does NOT change the backend; it only speaks the
+/// backend's own command API:
+///   add "C:\path\song.mp3"      put a song (or folder) in the backend's song table
+///   sync [key]                  pair with the other device and exchange songs
+///   sync_new_key                make a new key (saved in key.txt)
+///   resettable / resetchanges   forget the song table / pending changes
 ///
 /// The backend works under the current folder (we point it at [dataDir]):
-///   testing/app/music/   the songs (this is the app's music folder)
-///   testing/app/key.txt  this device's 8-digit key
-///   testing/app/changes.txt, musicTable.txt   what the next sync sends
-/// Its server address is built in (backend/client.zig).
+///   testing2/app/music/            the songs (this is the app's music folder)
+///   testing2/app/key.txt           this device's 8-digit key
+///   testing2/app/music_table.txt   every song it knows (hash + path + stats)
+/// Songs are matched by hash, so a sync sends whatever the other device lacks.
+/// Its relay server address is built in (backend/simple1/client.zig).
 ///
-/// The backend reports progress only through stderr (std.debug.print) and its
-/// `sync` never returns on its own, so: stderr is pointed at a file that we
-/// read while syncing, and a sync is ended by sending TERMINATE to the
-/// backend's own UDP socket on 127.0.0.1.
+/// The backend reports progress only through stderr (std.debug.print), so
+/// stderr is pointed at a file that we read while syncing. `sync` ends by
+/// itself when both sides are done (or the relay gives up waiting).
 class MusicSync {
   static const supported = true;
   static final _keyRe = RegExp(r'^[0-9]{8}$');
@@ -37,8 +38,7 @@ class MusicSync {
       Platform.environment['NME_DATA_DIR'] ?? // for tests
       '${Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path}\\NME';
 
-  // "testing/app" while TESTING = true in backend/client.zig, "app" once it's off.
-  static const _appFolder = 'testing\\app';
+  static const _appFolder = 'testing2\\app'; // must match app_path in backend/simple1/client.zig
   static String get _appDir => '$dataDir\\$_appFolder';
 
   /// The music folder: the backend always keeps (and receives) songs here.
@@ -47,8 +47,6 @@ class MusicSync {
   /// Why the backend can't be used (null when it works).
   static String? unavailableReason;
 
-  static const _codeTerminate = 0x0A; // ClientCode.TERMINATE in backend/server.zig
-  static const _firstPort = 32145; // the backend's UDP port; counts up if taken
 
   // ------------------------------------------------------------ files
 
@@ -157,7 +155,23 @@ class MusicSync {
     Directory.current = dataDir;
     _hideConsole();
     _captureStderr();
+    await _upgradeBackendData();
     return null;
+  }
+
+  // Bump when the backend's song table format changes.
+  static const _tableVersion = '3';
+
+  /// The backend can't read an older song table: `update backend` (needed once
+  /// per format change) clears it and scans the music folder again.
+  static Future<void> _upgradeBackendData() async {
+    final marker = File('$_appDir\\table_version.txt');
+    try {
+      if (await marker.exists() && (await marker.readAsString()).trim() == _tableVersion) return;
+      if (await _run('update backend') == 0) await marker.writeAsString(_tableVersion);
+    } on FileSystemException {
+      // No marker written: it runs again next start.
+    }
   }
 
   static DynamicLibrary get _kernel32 => DynamicLibrary.open('kernel32.dll');
@@ -234,7 +248,7 @@ class MusicSync {
     }
   }
 
-  static final _ansi = RegExp(r'\x1B\[[0-9;]*m');
+  static final _ansi = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
 
   // ------------------------------------------------------------ commands
 
@@ -276,22 +290,167 @@ class MusicSync {
   }
 
   /// Tells the backend about a song ([rel] is relative to the music folder).
+  /// The backend wants an absolute path.
   static Future<bool> add(String rel) async {
     if (!isSafeRelPath(rel)) return false;
-    return await _run('add ${_quote(rel)}') == 0;
+    return await _run('add ${_quote(_absPath(rel))}') == 0;
   }
 
-  /// Forgets the backend's song table and pending changes (not the songs or the key).
-  static Future<bool> resetIndex() async => await _run('testreset') == 0;
+  static String _absPath(String rel) => '${defaultFolder()}\\${rel.replaceAll('/', '\\')}';
+
+  /// Sets a song's play count and listening time (seconds) in the backend.
+  /// Totals are set, not added, so sending them again does no harm.
+  static Future<void> setStats(String rel, int plays, int seconds) async {
+    if (!isSafeRelPath(rel)) return;
+    final path = _quote(_absPath(rel));
+    await _run('stat $path set count $plays');
+    await _run('stat $path set time $seconds');
+  }
+
+  /// Deletes a song through the backend, which removes the file and records the
+  /// change so the next sync deletes it on the other device too. Falls back to
+  /// deleting just the file if the backend doesn't know the song.
+  static Future<void> deleteSong(String folder, String rel) async {
+    if (isSafeRelPath(rel)) {
+      await _run('delete ${_quote(_absPath(rel))}');
+    }
+    await deleteFile(folder, rel);
+  }
+
+  /// Renames a song through the backend (the file, its table entry, and the
+  /// change the other device gets at the next sync). [newName] is the new file
+  /// name with its extension. True if the file now has the new name.
+  static Future<bool> renameSong(String rel, String newName) async {
+    if (!isSafeRelPath(rel) || !isSafeRelPath(newName) || newName.contains('/')) return false;
+    final dir = rel.contains('/') ? rel.substring(0, rel.lastIndexOf('/') + 1) : '';
+    final target = File(_absPath('$dir$newName'));
+    if (await target.exists()) return false;
+    await _run('rename ${_quote(_absPath(rel))} ${_quote(newName)}');
+    return await target.exists() && !await File(_absPath(rel)).exists();
+  }
+
+  /// Moves a song out of the library into the backend's "removed" folder (the
+  /// file is kept) and records the change so the other device removes it too.
+  static Future<bool> removeSong(String rel) async {
+    if (!isSafeRelPath(rel)) return false;
+    await _run('remove ${_quote(_absPath(rel))}');
+    return !await File(_absPath(rel)).exists();
+  }
+
+  static String get removedFolder => '$_appDir\\removed';
+
+  /// Opens the folder holding songs removed from the library.
+  static Future<void> openRemovedFolder() => openFolder(removedFolder);
+
+  /// Has the backend scan the music folder (and the paths it was given) for
+  /// songs it doesn't know yet.
+  static Future<bool> rescanBackend() async => await _run('rescan') == 0;
+
+  /// Forgets the backend's song table, change list and paths, then scans the
+  /// music folder again. Play numbers are sent again at the next sync.
+  static Future<bool> resetSyncData() async {
+    await _run('resetchanges');
+    await _run('resetpaths');
+    return await _run('update backend') == 0;
+  }
+
+  /// Changes waiting for the next sync: 33-byte records (kind, song hash).
+  static PendingChanges pendingChanges() {
+    try {
+      final b = File('$_appDir\\changes.txt').readAsBytesSync();
+      var d = 0, r = 0, n = 0;
+      for (var i = 0; i + 33 <= b.length; i += 33) {
+        switch (b[i]) {
+          case 0:
+            d++;
+          case 1:
+            r++;
+          case 2:
+            n++;
+        }
+      }
+      return PendingChanges(deletes: d, removes: r, renames: n);
+    } on FileSystemException {
+      return const PendingChanges();
+    }
+  }
+
+  /// Every song in the backend's table, with this device's play numbers and the
+  /// ones the other devices sent. Layout of music_table.txt: a count byte, that
+  /// many device ids (u32), '\n'; then per song: hash (32), flags (1),
+  /// plays and seconds here (u32 each), plays and seconds for each device
+  /// (u32 pairs), the full path, '\n'.
+  static List<SongStats> readTable() {
+    final List<int> b;
+    try {
+      b = File('$_appDir\\music_table.txt').readAsBytesSync();
+    } on FileSystemException {
+      return const [];
+    }
+    if (b.isEmpty) return const [];
+    final data = ByteData.sublistView(Uint8List.fromList(b));
+    var o = 0;
+    int u32() {
+      final v = data.getUint32(o, Endian.little);
+      o += 4;
+      return v;
+    }
+
+    final out = <SongStats>[];
+    try {
+      final n = b[o++];
+      final ids = [for (var i = 0; i < n; i++) u32()];
+      o++; // '\n'
+      while (o + 33 + 8 <= b.length) {
+        o += 32; // hash
+        final flags = b[o++];
+        final plays = u32();
+        final secs = u32();
+        final others = [
+          for (final id in ids) () {
+            final p = u32();
+            final t = u32();
+            return DeviceStats(id, p, t);
+          }()
+        ];
+        var end = o;
+        while (end < b.length && b[end] != 10) {
+          end++;
+        }
+        final full = utf8.decode(b.sublist(o, end), allowMalformed: true);
+        o = end + 1;
+        out.add(SongStats(
+          path: _relativeToMusic(full),
+          removed: flags & 1 == 1,
+          plays: plays,
+          seconds: secs,
+          others: others,
+        ));
+      }
+    } on RangeError {
+      // A half-written table: use what was read.
+    }
+    return out;
+  }
+
+  static String _relativeToMusic(String full) {
+    final f = full.replaceAll('/', '\\');
+    const marker = '\\music\\';
+    final i = f.toLowerCase().lastIndexOf(marker);
+    if (i < 0) return '';
+    return f.substring(i + marker.length).replaceAll('\\', '/');
+  }
+
+  /// The backend matches songs by hash when it syncs, so its table never has to
+  /// be rebuilt: nothing to do.
+  static Future<bool> resetIndex() async => true;
 
   /// The saved key, if any.
   static Future<String?> readKey() async {
-    for (final p in ['$dataDir\\testing\\app\\key.txt', '$dataDir\\app\\key.txt']) {
-      final f = File(p);
-      if (await f.exists()) {
-        final k = (await f.readAsString()).trim();
-        if (_keyRe.hasMatch(k)) return k;
-      }
+    final f = File('$_appDir\\key.txt');
+    if (await f.exists()) {
+      final k = (await f.readAsString()).trim();
+      if (_keyRe.hasMatch(k)) return k;
     }
     return null;
   }
@@ -302,23 +461,12 @@ class MusicSync {
     return readKey();
   }
 
-  /// How many songs the next sync will send (the "add" lines in changes.txt).
-  static int pendingAdds() {
-    try {
-      return File('$_appDir\\changes.txt')
-          .readAsLinesSync()
-          .where((l) => l.trim().startsWith('add'))
-          .length;
-    } on FileSystemException {
-      return 0;
-    }
-  }
-
   // ------------------------------------------------------------ sync
 
+  static bool _stopRequested = false;
+
   /// Pairs with the other device (press Sync on both with the same [key]; the
-  /// server waits about 20 s) and exchanges songs. Ends by itself once
-  /// everything we had to send is confirmed and nothing more is arriving.
+  /// relay waits a while) and exchanges the songs each side is missing.
   static Future<SyncOutcome> sync({required String key, void Function(String)? onStatus}) async {
     if (unavailableReason != null) return SyncOutcome(message: unavailableReason!);
     if (!_keyRe.hasMatch(key)) throw ArgumentError('Key must be 8 digits (0-9).');
@@ -326,139 +474,44 @@ class MusicSync {
     await _queue; // let a running command finish first
     _syncing = true;
     try {
-      _unloadBackend();
       return await _SyncRun(key, onStatus).run();
     } finally {
       _syncing = false;
     }
   }
 
-  /// Unloads backend.dll (it's loaded again by the next call) so its global
-  /// state starts fresh. The backend remembers the number of the last transfer
-  /// it received (backend/client.zig, Reliable.Rx.last_done) and treats a new
-  /// transfer with the same number as a repeat and drops it. Numbers restart
-  /// at 1 whenever the other app restarts, so without this a song can be
-  /// skipped in a later sync.
-  static void _unloadBackend() {
-    try {
-      final k = _kernel32;
-      final getModule = k.lookupFunction<IntPtr Function(Pointer<Utf16>), int Function(Pointer<Utf16>)>(
-          'GetModuleHandleW');
-      final free = k.lookupFunction<Int32 Function(IntPtr), int Function(int)>('FreeLibrary');
-      final name = 'backend.dll'.toNativeUtf16();
-      try {
-        // Every call that loaded it added a reference: release them all.
-        for (var i = 0; i < 10000; i++) {
-          final h = getModule(name);
-          if (h == 0) break;
-          free(h);
-        }
-      } finally {
-        calloc.free(name);
-      }
-    } catch (_) {
-      // Worst case a song is skipped; the next sync gets it.
-    }
-  }
-
-  static bool _stopRequested = false;
-
-  /// Stops a running sync.
+  /// Stops waiting for a running sync. The backend can't be interrupted: it
+  /// finishes on its own (the relay gives up if nobody pairs).
   static Future<void> cancel() async {
     _stopRequested = true;
   }
-
-  /// The backend's UDP port: found by asking Windows which UDP ports this
-  /// process has open (the backend counts up from 32145 if it's taken).
-  static int? _findBackendPort() {
-    try {
-      final get = DynamicLibrary.open('iphlpapi.dll').lookupFunction<
-          Uint32 Function(Pointer<Void>, Pointer<Uint32>, Int32, Uint32, Int32, Uint32),
-          int Function(Pointer<Void>, Pointer<Uint32>, int, int, int, int)>('GetExtendedUdpTable');
-      final size = calloc<Uint32>();
-      Pointer<Uint8>? buf;
-      try {
-        get(nullptr, size, 0, 2, 1, 0); // AF_INET, UDP_TABLE_OWNER_PID: ask for the size
-        buf = calloc<Uint8>(size.value + 64);
-        size.value += 64;
-        if (get(buf.cast(), size, 0, 2, 1, 0) != 0) return null;
-        final entries = buf.cast<Uint32>()[0];
-        for (var i = 0; i < entries; i++) {
-          final localPort = buf.cast<Uint32>()[2 + i * 3];
-          final owner = buf.cast<Uint32>()[3 + i * 3];
-          final port = ((localPort & 0xFF) << 8) | ((localPort >> 8) & 0xFF); // network order
-          if (owner == pid && port >= _firstPort && port < _firstPort + 100) return port;
-        }
-      } finally {
-        if (buf != null) calloc.free(buf);
-        calloc.free(size);
-      }
-    } catch (_) {
-      // Falls through: caller reports it couldn't stop the sync.
-    }
-    return null;
-  }
-
-  /// Datagrams this PC has received and sent so far (all programs): used to
-  /// tell that a song is still being transferred while the backend is quiet.
-  static int _udpDatagrams() {
-    try {
-      final get = DynamicLibrary.open('iphlpapi.dll')
-          .lookupFunction<Uint32 Function(Pointer<Uint32>), int Function(Pointer<Uint32>)>('GetUdpStatistics');
-      final s = calloc<Uint32>(5);
-      try {
-        if (get(s) != 0) return 0;
-        return s[0] + s[3]; // dwInDatagrams + dwOutDatagrams
-      } finally {
-        calloc.free(s);
-      }
-    } catch (_) {
-      return 0;
-    }
-  }
 }
 
-/// One `sync` call: runs it, follows its messages and ends it when done.
+/// One `sync` call: runs it and follows its messages until it returns.
 class _SyncRun {
   _SyncRun(this.key, this.onStatus);
 
   final String key;
   final void Function(String)? onStatus;
 
-  // How long to wait before deciding the sync is over.
-  static const _noPartner = Duration(seconds: 30); // the server itself gives up after ~20 s
-  static const _quiet = Duration(seconds: 8); // all sent, nothing more happening
-  static const _stuck = Duration(seconds: 90); // nothing happening at all
-  static const _busyRate = 30; // datagrams per second that mean "a song is moving"
+  static const _stuck = Duration(minutes: 5); // nothing printed for this long
 
   bool paired = false;
-  bool peerLeft = false;
-  int sent = 0, confirmed = 0, incomplete = 0, errors = 0;
+  bool serverDown = false;
+  int errors = 0;
   final received = <String>[];
-  late final int toSend;
-  late DateTime lastActivity;
-  DateTime lastBusy = DateTime.fromMillisecondsSinceEpoch(0);
-  int lastDatagrams = 0;
-  DateTime lastSample = DateTime.now();
-  DateTime? stopStarted;
-  String stopReason = '';
-  DateTime lastStopTry = DateTime.fromMillisecondsSinceEpoch(0);
   String lastLine = '';
+  DateTime lastActivity = DateTime.now();
 
   void say(String m) => onStatus?.call(m);
 
   Future<SyncOutcome> run() async {
     MusicSync._stopRequested = false;
-    toSend = MusicSync.pendingAdds();
     MusicSync._newOutput(); // skip older output
-    final started = DateTime.now();
-    lastActivity = started;
-    lastDatagrams = MusicSync._udpDatagrams();
     say('Waiting for your other device to sync with key $key...');
 
     var finished = false;
     var rc = -1;
-    // `sync` doesn't return until the backend is told to stop.
     MusicSync._runInIsolate('sync $key').then((v) {
       rc = v;
       finished = true;
@@ -466,127 +519,67 @@ class _SyncRun {
       finished = true;
     });
 
+    var reason = '';
     while (!finished) {
       await Future<void>.delayed(const Duration(milliseconds: 400));
       for (final line in MusicSync._newOutput()) {
         _onLine(line);
       }
-      _sampleTraffic();
-      if (stopStarted == null) _decide(started);
-      if (stopStarted != null) _keepStopping();
+      if (MusicSync._stopRequested) {
+        reason = 'cancelled';
+        break;
+      }
+      if (DateTime.now().difference(lastActivity) > _stuck) {
+        reason = 'stuck';
+        break;
+      }
     }
     for (final line in MusicSync._newOutput()) {
       _onLine(line);
     }
 
-    final completed = paired && confirmed >= toSend && stopReason == 'done';
+    final completed = finished && rc == 0 && paired && errors == 0 && !serverDown;
     return SyncOutcome(
-      message: _message(rc, completed),
+      message: _message(rc, reason, completed),
       paired: paired,
       completed: completed,
-      sent: sent,
       received: received,
-      incomplete: incomplete,
     );
   }
 
   void _onLine(String line) {
     lastLine = line;
-    if (paired) lastActivity = DateTime.now();
-    if (line.contains('Other Client Public IP')) {
-      say('Found your other device, connecting...');
-    } else if (line.contains('Done Punching') || line.startsWith('USE ')) {
-      if (!paired) lastActivity = DateTime.now();
+    lastActivity = DateTime.now();
+    if (line.startsWith('Server down')) {
+      serverDown = true;
+    } else if (line.startsWith('Hashes Recieved')) {
       paired = true;
       say('Connected to your other device');
-    } else if (line.contains('Switching to relay')) {
-      if (!paired) lastActivity = DateTime.now();
-      paired = true;
-      say('Connected through the server');
-    } else if (line.startsWith('Sending file ')) {
-      sent++;
-      say('Sending ${line.substring('Sending file '.length)} ($sent of $toSend)');
-    } else if (line.startsWith('Done sending')) {
-      confirmed++;
-    } else if (line.startsWith('Successfully recieved song ')) {
-      final name = line.substring('Successfully recieved song '.length).trim();
-      if (name.isNotEmpty) received.add(name);
+    } else if (line.startsWith('Recieved:')) {
+      // "Recieved: <bytes> bytes: <name>"
+      final i = line.indexOf('bytes:');
+      final name = i < 0 ? '' : line.substring(i + 6).trim();
+      if (name.isNotEmpty && !received.contains(name)) received.add(name);
       say('Received $name');
-    } else if (line.startsWith('Hashes dont match')) {
-      incomplete++;
     } else if (line.startsWith('Error recieving')) {
       errors++;
-    } else if (line.startsWith('Disconnected')) {
-      peerLeft = true;
     }
   }
 
-  void _sampleTraffic() {
-    final now = DateTime.now();
-    final secs = now.difference(lastSample).inMilliseconds / 1000;
-    if (secs < 0.3) return;
-    final d = MusicSync._udpDatagrams();
-    if ((d - lastDatagrams) / secs >= _busyRate) lastBusy = now;
-    lastDatagrams = d;
-    lastSample = now;
-  }
-
-  bool get _busy => DateTime.now().difference(lastBusy) < const Duration(seconds: 3);
-
-  /// Decides whether to end the sync now.
-  void _decide(DateTime started) {
-    final now = DateTime.now();
-    final quiet = now.difference(lastActivity);
-    if (MusicSync._stopRequested) {
-      _stop('cancelled');
-    } else if (!paired && now.difference(started) > _noPartner) {
-      _stop('nobody');
-    } else if (paired && confirmed >= toSend && quiet > _quiet && !_busy) {
-      // Everything we had to send is confirmed and nothing is arriving.
-      _stop('done');
-    } else if (paired && quiet > _stuck && !_busy) {
-      _stop('stuck');
-    }
-  }
-
-  void _stop(String reason) {
-    stopReason = reason;
-    stopStarted = DateTime.now();
-    say(reason == 'done' ? 'Finishing up...' : 'Stopping...');
-  }
-
-  /// The backend ends its sync when its listener gets a TERMINATE message, so
-  /// send one to its UDP port (repeated, UDP can lose it) until it returns.
-  void _keepStopping() {
-    final now = DateTime.now();
-    if (now.difference(lastStopTry) < const Duration(milliseconds: 500)) return;
-    lastStopTry = now;
-    final port = MusicSync._findBackendPort();
-    if (port == null) return;
-    RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0).then((s) {
-      s.send([MusicSync._codeTerminate], InternetAddress.loopbackIPv4, port);
-      s.close();
-    });
-  }
-
-  String _message(int rc, bool completed) {
-    if (stopReason == 'cancelled') return 'Sync stopped';
+  String _message(int rc, String reason, bool completed) {
+    if (reason == 'cancelled') return 'Sync stopped';
+    if (reason == 'stuck') return 'The other device stopped responding';
+    if (serverDown) return 'The sync server is down or unreachable';
     if (!paired) {
-      if (stopReason == 'nobody' || peerLeft) {
-        return 'No other device synced with key $key. Press Sync on both devices '
-            'within 20 seconds (and check the pairing server is reachable).';
-      }
-      return rc == 0 ? 'Sync ended before connecting' : 'Sync failed (backend error $rc)';
+      return rc == 0
+          ? 'No other device synced with key $key. Press Sync on both devices '
+              'within a few seconds (and check the sync server is reachable).'
+          : 'Sync failed - the sync server may be offline (backend error $rc)';
     }
-    if (stopReason == 'stuck') return 'The other device stopped responding';
-    if (rc != 0 && stopReason.isEmpty) {
-      return lastLine.isEmpty ? 'Sync failed (backend error $rc)' : 'Sync failed: $lastLine';
-    }
-    final parts = <String>[
-      'Synced: received ${received.length} song(s), sent $sent',
-      if (incomplete > 0) '$incomplete arrived incomplete - send them again',
+    if (rc != 0) return lastLine.isEmpty ? 'Sync failed (backend error $rc)' : 'Sync failed: $lastLine';
+    return [
+      'Synced: received ${received.length} song(s)',
       if (errors > 0) '$errors error(s)',
-    ];
-    return parts.join(' - ');
+    ].join(' - ');
   }
 }

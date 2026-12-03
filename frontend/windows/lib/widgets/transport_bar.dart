@@ -55,6 +55,18 @@ class _TransportBarState extends State<TransportBar> {
           ),
         ),
         Text(_fmt(s.duration), style: const TextStyle(fontSize: 12)),
+        const SizedBox(width: 8),
+        IconButton(
+          tooltip: s.volume > 0 ? 'Mute' : 'Unmute',
+          icon: Icon(s.volume == 0
+              ? Icons.volume_off
+              : (s.volume < 0.5 ? Icons.volume_down : Icons.volume_up)),
+          onPressed: s.toggleMute,
+        ),
+        SizedBox(
+          width: 110,
+          child: Slider(value: s.volume, onChanged: s.setVolume),
+        ),
       ]),
     );
   }

@@ -16,7 +16,7 @@ class LibraryScreen extends StatelessWidget {
       builder: (d) => AlertDialog(
         title: const Text('Delete song?'),
         content: Text('"${song.title}" will be deleted from your music folder and removed from your '
-            'playlists and stats. It stays on your other device.'),
+            'playlists and stats. It will also be deleted from your other device the next time you sync.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           FilledButton(
@@ -28,6 +28,43 @@ class LibraryScreen extends StatelessWidget {
       ),
     );
     if (ok == true) s.deleteSong(song);
+  }
+
+  Future<void> _rename(BuildContext c, Song song) async {
+    final ctl = TextEditingController(text: song.title);
+    final name = await showDialog<String>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: const Text('Rename song'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'New name (without the file extension)'),
+          onSubmitted: (v) => Navigator.pop(d, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, ctl.text), child: const Text('Rename')),
+        ],
+      ),
+    );
+    if (name != null) s.renameSong(song, name);
+  }
+
+  Future<void> _confirmRemove(BuildContext c, Song song) async {
+    final ok = await showDialog<bool>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: const Text('Remove song?'),
+        content: Text('"${song.title}" will leave your library and be removed from your other device '
+            'the next time you sync. A copy of the file is kept in the removed folder.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok == true) s.removeSong(song);
   }
 
   /// Lets the user pick song files (or a whole folder) and copies them into
@@ -95,7 +132,10 @@ class LibraryScreen extends StatelessWidget {
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(song.title, style: TextStyle(fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
-                  subtitle: Text('${s.counts[song.path] ?? 0} plays', style: const TextStyle(fontSize: 12)),
+                  subtitle: Text(
+                      '${s.counts[song.path] ?? 0} plays'
+                      '${(s.otherPlays[song.path] ?? 0) > 0 ? ' - ${s.otherPlays[song.path]} on other devices' : ''}',
+                      style: const TextStyle(fontSize: 12)),
                   leading: CircleAvatar(
                     backgroundColor: on ? c.pal.accent : c.pal.field,
                     child: Icon(on && !s.paused ? Icons.graphic_eq : Icons.play_arrow,
@@ -106,6 +146,10 @@ class LibraryScreen extends StatelessWidget {
                     onSelected: (v) {
                       if (v == '_delete') {
                         _confirmDelete(c, song);
+                      } else if (v == '_rename') {
+                        _rename(c, song);
+                      } else if (v == '_remove') {
+                        _confirmRemove(c, song);
                       } else {
                         s.addToPlaylist(v, song.path);
                       }
@@ -114,6 +158,8 @@ class LibraryScreen extends StatelessWidget {
                       for (final name in s.playlists.keys)
                         PopupMenuItem(value: name, child: Text('Add to "$name"')),
                       if (s.playlists.isNotEmpty) const PopupMenuDivider(),
+                      const PopupMenuItem(value: '_rename', child: Text('Rename')),
+                      const PopupMenuItem(value: '_remove', child: Text('Remove (keep a copy)')),
                       const PopupMenuItem(
                         value: '_delete',
                         child: Text('Delete song', style: TextStyle(color: Colors.redAccent)),

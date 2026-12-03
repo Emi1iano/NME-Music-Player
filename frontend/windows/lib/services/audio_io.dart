@@ -27,6 +27,9 @@ class AudioEngine {
   Future<void> resume() => _p.play();
   Future<void> seek(Duration to) => _p.seek(to);
 
+  /// [v] is 0.0 (silent) to 1.0 (full).
+  Future<void> setVolume(double v) => _p.setVolume(v.clamp(0.0, 1.0) * 100);
+
   /// Stops playing and lets go of the file, so it can be deleted.
   Future<void> stop() => _p.stop();
 
