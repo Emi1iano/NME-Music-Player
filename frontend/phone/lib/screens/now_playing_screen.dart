@@ -15,12 +15,21 @@ import '../widgets/artwork.dart';
 import '../widgets/common.dart';
 import '../widgets/glass.dart';
 
-/// Opens the full-screen player. Any screen can call this.
+/// Opens the full-screen player, sliding it up from the bottom (the same on
+/// Android and iPhone). Opened from the mini player.
 void openNowPlaying(BuildContext context) {
   Navigator.of(context).push(
-    MaterialPageRoute(
-      fullscreenDialog: true, // slides up from the bottom
-      builder: (_) => const NowPlayingScreen(),
+    PageRouteBuilder(
+      transitionDuration: const Duration(milliseconds: 350),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (_, _, _) => const NowPlayingScreen(),
+      transitionsBuilder: (_, animation, _, child) => SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(animation),
+        child: child,
+      ),
     ),
   );
 }
@@ -69,15 +78,11 @@ class NowPlayingScreen extends StatelessWidget {
                           ),
                         ),
                         const Spacer(),
-                        // Same Hero tag as the mini player's cover, so the small
-                        // cover grows into this one when Now Playing opens.
-                        CoverHero(
-                          child: Artwork(
-                            imagePath: track?.artworkPath,
-                            size: artSize,
-                            radius: 12,
-                            name: track?.title,
-                          ),
+                        Artwork(
+                          imagePath: track?.artworkPath,
+                          size: artSize,
+                          radius: 12,
+                          name: track?.title,
                         ),
                         const Spacer(),
                         Padding(
@@ -107,24 +112,6 @@ class NowPlayingScreen extends StatelessWidget {
   }
 }
 
-/// Hero tag shared by the mini player's cover and Now Playing's big cover.
-const nowPlayingArtTag = 'now-playing-art';
-
-/// Wraps a cover in the shared Hero (so it animates between the mini player
-/// and Now Playing), unless "Cover animation" is off in Settings.
-class CoverHero extends StatelessWidget {
-  final Widget child;
-  const CoverHero({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Appearance.instance,
-    builder: (context, _) => Appearance.instance.coverAnimation
-        ? Hero(tag: nowPlayingArtTag, child: child)
-        : child,
-  );
-}
-
 /// Now Playing's background: the main color of the song's cover (or of its
 /// placeholder tile), fading into the app's background. Changes smoothly
 /// when the song changes.
@@ -139,10 +126,8 @@ class _Backdrop extends StatelessWidget {
       listenable: Appearance.instance,
       builder: (context, _) => Appearance.instance.coverColors
           ? _tinted(player)
-          // "Cover colors" off: the glass glow, or the plain background.
-          : Appearance.instance.glass
-          ? withGlassGlow(child)
-          : ColoredBox(color: AppColors.background, child: child),
+          // "Cover colors" off: the glass glow.
+          : withGlassGlow(child),
     );
   }
 
@@ -172,7 +157,7 @@ class _Backdrop extends StatelessWidget {
                     stops: const [0.0, 0.85],
                   ),
                 ),
-                child: Appearance.instance.glass && track?.artworkPath != null
+                child: track?.artworkPath != null
                     ? Stack(
                         children: [
                           Positioned.fill(
@@ -190,19 +175,23 @@ class _Backdrop extends StatelessWidget {
     );
   }
 
-  /// A darker, calmer version of [c], so white text stays readable on it.
+  /// A calmer version of [c] that the text stays readable on: dark in dark
+  /// mode (white text), pale in light mode (dark text).
   static Color _tone(Color c) {
     final hsl = HSLColor.fromColor(c);
+    final light = Appearance.instance.isLight;
     return hsl
-        .withLightness(hsl.lightness.clamp(0.18, 0.30))
+        .withLightness(
+          hsl.lightness.clamp(light ? 0.80 : 0.18, light ? 0.88 : 0.30),
+        )
         .withSaturation(hsl.saturation.clamp(0.0, 0.55))
         .toColor();
   }
 }
 
-/// Glass style: the song's cover, heavily blurred, glowing behind the top of
-/// Now Playing (like Apple Music). It's darkened (60% brightness, 45%
-/// opacity) so the close button stays readable on it, and it fades out
+/// The song's cover, heavily blurred, glowing behind the top of Now Playing
+/// (like Apple Music). It's darkened (60% brightness, 45% opacity; paler in
+/// light mode) so the close button stays readable on it, and it fades out
 /// before the title and controls, which sit on the solid cover color.
 class _BlurredCover extends StatelessWidget {
   final String path;
@@ -220,15 +209,24 @@ class _BlurredCover extends StatelessWidget {
           stops: [0.0, 0.6],
         ).createShader(rect),
         blendMode: BlendMode.dstIn,
+        // Light mode: paler instead (the cover mixed 50% with white), so the
+        // dark text on top stays readable.
         child: Opacity(
-          opacity: 0.45,
+          opacity: Appearance.instance.isLight ? 0.35 : 0.45,
           child: ColorFiltered(
-            colorFilter: const ColorFilter.matrix([
-              0.6, 0, 0, 0, 0, //
-              0, 0.6, 0, 0, 0, //
-              0, 0, 0.6, 0, 0, //
-              0, 0, 0, 1, 0,
-            ]),
+            colorFilter: Appearance.instance.isLight
+                ? const ColorFilter.matrix([
+                    0.5, 0, 0, 0, 127, //
+                    0, 0.5, 0, 0, 127, //
+                    0, 0, 0.5, 0, 127, //
+                    0, 0, 0, 1, 0,
+                  ])
+                : const ColorFilter.matrix([
+                    0.6, 0, 0, 0, 0, //
+                    0, 0.6, 0, 0, 0, //
+                    0, 0, 0.6, 0, 0, //
+                    0, 0, 0, 1, 0,
+                  ]),
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(
                 sigmaX: 60,
@@ -390,10 +388,7 @@ class _TitleRow extends StatelessWidget {
                 track == null ? '' : library.artistName(track.artistId),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: AppColors.textSecondary,
-                ),
+                style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
               ),
               // Listens to Stats so the play count / time update every second.
               if (track != null)
@@ -403,7 +398,7 @@ class _TitleRow extends StatelessWidget {
                     final s = Stats.instance.of(track.id);
                     return Text(
                       '${plural(s.playCount, 'play')}  •  ${formatListenTime(s.playtimeSeconds)} listened',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                       ),
@@ -458,7 +453,7 @@ class _TitleRow extends StatelessWidget {
               title: const Text('Sleep timer'),
               subtitle: Text(
                 _sleepTimerText(),
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               onTap: () {
                 Navigator.pop(sheetContext);
@@ -505,10 +500,7 @@ class _TitleRow extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
           Text(value),
         ],
@@ -613,7 +605,7 @@ class _SeekBarState extends State<_SeekBar> {
     );
   }
 
-  static const _timeStyle = TextStyle(
+  static TextStyle get _timeStyle => TextStyle(
     color: AppColors.textSecondary,
     fontSize: 12,
     fontFeatures: [FontFeature.tabularFigures()],
@@ -819,7 +811,7 @@ class _BottomRow extends StatelessWidget {
                         shuffled
                             ? 'Swipe left to remove. Turn shuffle off to reorder.'
                             : 'Drag ≡ to reorder, swipe left to remove.',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.textSecondary,
                           fontSize: 12,
                         ),
@@ -900,7 +892,7 @@ class _BottomRow extends StatelessWidget {
         Library.instance.artistName(track.artistId),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: AppColors.textSecondary),
+        style: TextStyle(color: AppColors.textSecondary),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -910,7 +902,7 @@ class _BottomRow extends StatelessWidget {
           if (!shuffled)
             ReorderableDragStartListener(
               index: position,
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.all(8),
                 child: Icon(
                   Icons.drag_handle_rounded,
@@ -970,7 +962,7 @@ void showSleepTimer(BuildContext context) {
                 ),
                 Text(
                   _sleepTimerText(),
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.textSecondary),
                 ),
               ],
             ),

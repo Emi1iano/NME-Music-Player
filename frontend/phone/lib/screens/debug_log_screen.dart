@@ -117,7 +117,7 @@ class DebugLogScreen extends StatelessWidget {
                 // The last run, e.g. from just before a crash.
                 ExpansionTile(
                   title: Text('Previous run (${log.previousRun.length} lines)'),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Saved from the last time the app was open',
                     style: TextStyle(color: AppColors.textSecondary),
                   ),

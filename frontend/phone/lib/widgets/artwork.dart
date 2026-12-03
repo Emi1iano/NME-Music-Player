@@ -9,17 +9,14 @@ import '../services/appearance.dart';
 import '../theme.dart';
 
 /// Cover art from an image file on disk (the picture embedded in the song,
-/// pulled out during the library scan). Without one, a colored gradient tile
-/// with the first letter of [name], like streaming apps show for songs
-/// without art. The colors come from the name, so a song always gets the same
-/// tile. Used everywhere a picture appears: song rows, album grid, Now Playing...
+/// pulled out during the library scan). Without one, a plain music note.
+/// Used everywhere a picture appears: song rows, album grid, Now Playing...
 /// Pass a big [radius] (half the size) to make it a circle, like on Artists.
 class Artwork extends StatelessWidget {
   final String? imagePath;
   final double size;
   final double radius;
-  final String?
-  name; // song / album / artist / playlist name for the placeholder
+  final String? name; // song / album / artist / playlist name (not shown)
 
   const Artwork({
     super.key,
@@ -32,7 +29,7 @@ class Artwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final path = imagePath;
-    final placeholder = _Placeholder(name: name, size: size);
+    final placeholder = _Placeholder(size: size);
 
     // ClipRRect rounds the corners of whatever is inside it (rounder in
     // Glass style; a circle stays a circle).
@@ -57,8 +54,7 @@ class Artwork extends StatelessWidget {
 }
 
 /// A playlist's picture: a 2x2 grid of its first four songs' covers (or
-/// their letter tiles). With fewer than four songs, the first cover (or a
-/// tile for the playlist's name).
+/// music notes). With fewer than four songs, the first cover (or a note).
 class PlaylistCover extends StatelessWidget {
   final List<Track> tracks;
   final String name;
@@ -105,90 +101,35 @@ class PlaylistCover extends StatelessWidget {
   }
 }
 
-/// The gradient tile with an initial (or a music note when there's no name).
+/// Shown when there's no cover art: a plain music note on a grey tile.
 class _Placeholder extends StatelessWidget {
-  final String? name;
   final double size;
-  const _Placeholder({required this.name, required this.size});
+  const _Placeholder({required this.size});
 
   @override
   Widget build(BuildContext context) {
-    final letter = placeholderLetter(name);
-    // No name, or "Colored letter tiles" off in Settings: the plain music note.
-    if (letter == null || !Appearance.instance.letterTiles) {
-      return Container(
-        width: size,
-        height: size,
-        color: AppColors.surfaceHigh,
-        child: Icon(
-          Icons.music_note_rounded,
-          size: size * 0.45,
-          color: AppColors.textSecondary,
-        ),
-      );
-    }
-    final (from, to) = placeholderColors(name!);
     return Container(
       width: size,
       height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [from, to],
-        ),
-      ),
-      child: Text(
-        letter,
-        style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.92),
-          fontSize: size * 0.42,
-          fontWeight: FontWeight.w700,
-          height: 1,
-        ),
+      color: AppColors.surfaceHigh,
+      child: Icon(
+        Icons.music_note_rounded,
+        size: size * 0.45,
+        color: AppColors.textSecondary,
       ),
     );
   }
 }
 
-/// The first letter or digit of [name], uppercased ("the weeknd" -> "T"),
-/// or null if it has none.
-String? placeholderLetter(String? name) {
-  if (name == null) return null;
-  for (final rune in name.runes) {
-    final c = String.fromCharCode(rune);
-    if (RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(c))
-      return c.toUpperCase();
-  }
-  return null;
-}
-
-/// Two colors for the gradient, picked from [name] so the same name always
-/// gets the same tile. Deep, slightly muted shades that suit the dark theme.
-(Color, Color) placeholderColors(String name) {
-  // A simple, stable hash (String.hashCode can differ between app runs).
-  var hash = 0;
-  for (final unit in name.toLowerCase().codeUnits) {
-    hash = (hash * 31 + unit) & 0x7fffffff;
-  }
-  final hue = (hash % 360).toDouble();
-  final from = HSLColor.fromAHSL(1, hue, 0.55, 0.42).toColor();
-  final to = HSLColor.fromAHSL(1, (hue + 40) % 360, 0.60, 0.26).toColor();
-  return (from, to);
-}
-
 /// The main color of a song's look, for tinting Now Playing: the most
-/// colorful part of its cover art, or (no art) its placeholder color.
+/// colorful part of its cover art (no art: the grey of the music-note tile).
 /// Results are kept in memory, so each cover is only read once.
 Future<Color> coverColor({
   required String? imagePath,
   required String name,
 }) async {
   if (imagePath == null) {
-    return Appearance.instance.letterTiles
-        ? placeholderColors(name).$1
-        : AppColors.surfaceHigh;
+    return AppColors.surfaceHigh;
   }
   final cached = _coverColors[imagePath];
   if (cached != null) return cached;
@@ -204,9 +145,9 @@ Future<Color> coverColor({
     final image = (await codec.getNextFrame()).image;
     final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     image.dispose();
-    result = data == null ? placeholderColors(name).$1 : _vividAverage(data);
+    result = data == null ? AppColors.surfaceHigh : _vividAverage(data);
   } catch (_) {
-    result = placeholderColors(name).$1; // unreadable image
+    result = AppColors.surfaceHigh; // unreadable image
   }
   _coverColors[imagePath] = result;
   return result;

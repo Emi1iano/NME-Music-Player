@@ -13,7 +13,6 @@ import '../widgets/common.dart';
 import '../widgets/glass.dart';
 import '../widgets/sync_sheet.dart';
 import 'debug_log_screen.dart';
-import 'stats_screen.dart';
 
 /// Instructions for adding songs, different on iPhone vs Android.
 String howToAddMusic() {
@@ -28,8 +27,8 @@ String howToAddMusic() {
       '${i >= 0 ? path.substring(i) : path}';
 }
 
-/// Opened from the ⚙ button: music folder info, rescan, and listening stats.
-/// (The Sync section for pairing devices will go here next.)
+/// Opened from the ⚙ button: library, appearance, sync and troubleshooting.
+/// (Listening stats has its own button next to ⚙.)
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -47,7 +46,7 @@ class SettingsScreen extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.add_rounded),
                 title: const Text('Import songs'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Copy songs from your phone into the library',
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
@@ -58,7 +57,7 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Music folder'),
                 subtitle: Text(
                   library.musicDir.path,
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.textSecondary),
                 ),
                 trailing: const Icon(Icons.copy_rounded, size: 20),
                 onTap: () {
@@ -73,7 +72,7 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('How to add music'),
                 subtitle: Text(
                   howToAddMusic(),
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.textSecondary),
                 ),
               ),
               ListTile(
@@ -83,7 +82,7 @@ class SettingsScreen extends StatelessWidget {
                   library.scanning
                       ? 'Scanning…'
                       : '${library.tracks.length} songs found',
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.textSecondary),
                 ),
                 onTap: library.scanning ? null : library.scan,
               ),
@@ -91,19 +90,6 @@ class SettingsScreen extends StatelessWidget {
               const _AppearanceSection(),
               const _Header('Sync'),
               const _SyncSection(),
-              const _Header('Listening'),
-              ListTile(
-                leading: const Icon(Icons.bar_chart_rounded),
-                title: const Text('Listening stats'),
-                subtitle: const Text(
-                  'Play counts and time listened',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const StatsScreen())),
-              ),
               const _Header('Troubleshooting'),
               ListenableBuilder(
                 listenable: AppLog.instance,
@@ -119,7 +105,7 @@ class SettingsScreen extends StatelessWidget {
                       errors > 0
                           ? '${errors == 1 ? '1 error' : '$errors errors'} this session — tap to view & share'
                           : 'What the app is doing, to share when something goes wrong',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
@@ -142,7 +128,7 @@ class SettingsScreen extends StatelessWidget {
                           ? 'Not while a sync is running'
                           : "Clears the backend's song table and pending changes, "
                                 'then adds every song again. Songs and key are kept',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                     enabled: backend.available && !backend.isSyncing,
                     onTap: () => _confirmTestReset(context),
@@ -160,7 +146,7 @@ class SettingsScreen extends StatelessWidget {
                     snap.hasData
                         ? 'Version ${snap.data!.version} (build ${snap.data!.buildNumber})'
                         : 'Version …',
-                    style: const TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: AppColors.textSecondary),
                   ),
                 ),
               ),
@@ -231,7 +217,7 @@ class _SyncSection extends StatelessWidget {
             title: const Text('Sync not available'),
             subtitle: Text(
               backend.unavailableReason ?? 'Backend not loaded',
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           );
         }
@@ -246,7 +232,7 @@ class _SyncSection extends StatelessWidget {
                 key == null
                     ? 'No key yet'
                     : '${key.substring(0, 4)} ${key.substring(4)}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 20,
                   letterSpacing: 2,
@@ -273,7 +259,7 @@ class _SyncSection extends StatelessWidget {
                 backend.isSyncing
                     ? 'Not while a sync is running'
                     : 'Like changing a password',
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               enabled: !backend.isSyncing,
               onTap: () => confirmNewKey(context),
@@ -284,7 +270,7 @@ class _SyncSection extends StatelessWidget {
               subtitle: Text(
                 '${backend.added.length} of ${Library.instance.tracks.length} songs sent to the '
                 'backend. Tap to add new ones',
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               onTap: () =>
                   backend.registerNew(Library.instance.tracks.map((t) => t.id)),
@@ -294,7 +280,7 @@ class _SyncSection extends StatelessWidget {
               title: const Text('Sync with another device'),
               subtitle: Text(
                 syncSummary(backend),
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: TextStyle(color: AppColors.textSecondary),
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => showSyncSheet(context),
@@ -324,7 +310,7 @@ class _AppearanceSection extends StatelessWidget {
       title: Text(title),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(color: AppColors.textSecondary),
+        style: TextStyle(color: AppColors.textSecondary),
       ),
       value: value,
       onChanged: onChanged,
@@ -333,6 +319,44 @@ class _AppearanceSection extends StatelessWidget {
       listenable: a,
       builder: (context, _) => Column(
         children: [
+          // Light / Dark / System, like the Windows app.
+          ListTile(
+            leading: const Icon(Icons.brightness_6_rounded),
+            title: const Text('Mode'),
+            subtitle: Text(
+              a.themeMode == ThemeMode.system
+                  ? "Follows your phone's light or dark setting"
+                  : a.themeMode == ThemeMode.light
+                  ? 'Light'
+                  : 'Dark',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
+            child: SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_rounded),
+                  label: Text('Light'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_rounded),
+                  label: Text('Dark'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.brightness_auto_rounded),
+                  label: Text('System'),
+                ),
+              ],
+              selected: {a.themeMode},
+              onSelectionChanged: (m) => a.themeMode = m.first,
+            ),
+          ),
           // Accent color: a row of color dots; the chosen one has a check.
           ListTile(
             leading: const Icon(Icons.color_lens_outlined),
@@ -343,7 +367,7 @@ class _AppearanceSection extends StatelessWidget {
                       .firstOrNull
                       ?.$1 ??
                   'Custom',
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
           Padding(
@@ -386,8 +410,8 @@ class _AppearanceSection extends StatelessWidget {
               ],
             ),
           ),
-          // Background: a row of swatches (dark colors look alike, so each has
-          // a thin outline), then Glass style.
+          // Background: a row of swatches (similar colors look alike, so each
+          // has a thin outline), shown as they look in the current mode.
           ListTile(
             leading: const Icon(Icons.format_color_fill_rounded),
             title: const Text('Background'),
@@ -397,7 +421,7 @@ class _AppearanceSection extends StatelessWidget {
                       .firstOrNull
                       ?.$1 ??
                   'Custom',
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
           ),
           Padding(
@@ -406,7 +430,7 @@ class _AppearanceSection extends StatelessWidget {
               spacing: 12,
               runSpacing: 12,
               children: [
-                for (final (name, color) in Appearance.backgroundChoices)
+                for (final (name, color, _) in Appearance.backgroundChoices)
                   Semantics(
                     button: true,
                     selected: color.toARGB32() == a.background.toARGB32(),
@@ -418,7 +442,7 @@ class _AppearanceSection extends StatelessWidget {
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: color,
+                          color: a.shownBackground(color),
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: color.toARGB32() == a.background.toARGB32()
@@ -432,7 +456,7 @@ class _AppearanceSection extends StatelessWidget {
                           ),
                         ),
                         child: color.toARGB32() == a.background.toARGB32()
-                            ? const Icon(
+                            ? Icon(
                                 Icons.check_rounded,
                                 size: 20,
                                 color: AppColors.textPrimary,
@@ -444,26 +468,30 @@ class _AppearanceSection extends StatelessWidget {
               ],
             ),
           ),
-          toggle(
-            Icons.blur_on_rounded,
-            'Glass style',
-            'A glow of your accent color behind frosted, see-through cards and bars',
-            a.glass,
-            (v) => a.glass = v,
+          // Song rows: Small / Medium / Large.
+          ListTile(
+            leading: const Icon(Icons.density_medium_rounded),
+            title: const Text('Song rows'),
+            subtitle: Text(
+              '${a.rowSize.label}: ${switch (a.rowSize) {
+                RowSize.small => 'more songs on screen',
+                RowSize.medium => 'a little more room',
+                RowSize.large => 'bigger covers and text',
+              }}',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
-          toggle(
-            Icons.density_small_rounded,
-            'Compact song rows',
-            'Smaller rows, more songs on screen',
-            a.compactRows,
-            (v) => a.compactRows = v,
-          ),
-          toggle(
-            Icons.abc_rounded,
-            'Colored letter tiles',
-            'Songs without cover art get a colored tile with their first letter',
-            a.letterTiles,
-            (v) => a.letterTiles = v,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(72, 0, 16, 12),
+            child: SegmentedButton<RowSize>(
+              showSelectedIcon: false,
+              segments: [
+                for (final size in RowSize.values)
+                  ButtonSegment(value: size, label: Text(size.label)),
+              ],
+              selected: {a.rowSize},
+              onSelectionChanged: (sizes) => a.rowSize = sizes.first,
+            ),
           ),
           toggle(
             Icons.palette_outlined,
@@ -473,25 +501,11 @@ class _AppearanceSection extends StatelessWidget {
             (v) => a.coverColors = v,
           ),
           toggle(
-            Icons.open_in_full_rounded,
-            'Cover animation',
-            'The mini player cover grows into Now Playing',
-            a.coverAnimation,
-            (v) => a.coverAnimation = v,
-          ),
-          toggle(
             Icons.grid_view_rounded,
             'Playlist cover grid',
             "Show four songs' covers on each playlist",
             a.playlistGrid,
             (v) => a.playlistGrid = v,
-          ),
-          toggle(
-            Icons.view_carousel_outlined,
-            'Recently added & played',
-            'Rows of covers at the top of Songs',
-            a.recentRows,
-            (v) => a.recentRows = v,
           ),
           toggle(
             Icons.sort_by_alpha_rounded,
@@ -506,13 +520,6 @@ class _AppearanceSection extends StatelessWidget {
             'Swipe a song right for Play next, left for Delete',
             a.swipeActions,
             (v) => a.swipeActions = v,
-          ),
-          toggle(
-            Icons.fiber_new_outlined,
-            'NEW tags',
-            'Mark songs from a sync until you play them',
-            a.newTags,
-            (v) => a.newTags = v,
           ),
           toggle(
             Icons.vibration_rounded,

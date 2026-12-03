@@ -65,13 +65,16 @@ class NmeMusicApp extends StatefulWidget {
   State<NmeMusicApp> createState() => _NmeMusicAppState();
 }
 
-class _NmeMusicAppState extends State<NmeMusicApp> {
+class _NmeMusicAppState extends State<NmeMusicApp> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     Appearance.instance.addListener(_appearanceChanged);
+    WidgetsBinding.instance.addObserver(
+      this,
+    ); // for the phone's light/dark switch
     HardwareKeyboard.instance.addHandler(_onKey);
     // Save listening stats right away when the app goes to the background.
     _lifecycle = AppLifecycleListener(
@@ -91,10 +94,16 @@ class _NmeMusicAppState extends State<NmeMusicApp> {
   @override
   void dispose() {
     Appearance.instance.removeListener(_appearanceChanged);
+    WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     super.dispose();
   }
+
+  /// The phone switched between light and dark mode (matters in System mode).
+  @override
+  void didChangePlatformBrightness() =>
+      Appearance.instance.systemBrightnessChanged();
 
   /// Spacebar plays/pauses (a keyboard on the PC, or one plugged into a
   /// phone), unless you're typing in a text box such as search.
@@ -126,8 +135,16 @@ class _NmeMusicAppState extends State<NmeMusicApp> {
     return MaterialApp(
       title: 'NME Music Player',
       debugShowCheckedModeBanner: false,
-      theme: buildDarkTheme(), // Dark theme for a modern music player look
-      themeMode: ThemeMode.dark,
+      // Light or dark (Settings → Appearance → Mode); theme.dart picks the
+      // colors, so one theme is enough.
+      theme: buildTheme(),
+      // Status bar icons: dark on the light theme, light on the dark one.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Appearance.instance.isLight
+            ? SystemUiOverlayStyle.dark
+            : SystemUiOverlayStyle.light,
+        child: child!,
+      ),
       home: const HomeShell(), // 3. The tabbed home screen (Songs/Albums/Artists/Playlists)
     );
   }

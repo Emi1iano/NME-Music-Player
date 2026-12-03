@@ -6,8 +6,8 @@ import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/common.dart';
 import '../widgets/glass.dart';
+import '../widgets/mini_player.dart';
 import '../widgets/track_tile.dart';
-import 'now_playing_screen.dart';
 
 /// Detail page for an album or artist: big art, title, Play / Shuffle, songs.
 /// One reusable screen for both — the Albums and Artists tabs just pass in
@@ -37,12 +37,17 @@ class CollectionScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(),
+      extendBody: true, // the list runs under the floating mini player
+      bottomNavigationBar: const FloatingMiniPlayer(),
       body: withGlassGlow(
         StreamBuilder<Track?>(
           stream: player.currentTrackStream,
           initialData: player.currentTrack,
           builder: (context, snapshot) => ListView.builder(
-            padding: const EdgeInsets.only(bottom: 16),
+            // Room for the floating mini player at the bottom.
+            padding: EdgeInsets.only(
+              bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            ),
             // +1 because row 0 is the header (art, title, buttons), then the songs.
             itemCount: tracks.length + 1,
             itemBuilder: (context, i) {
@@ -70,7 +75,7 @@ class CollectionScreen extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 15,
                       ),
@@ -86,10 +91,8 @@ class CollectionScreen extends StatelessWidget {
               }
               final track = tracks[i - 1];
               final isCurrent = snapshot.data?.id == track.id;
-              void play() {
-                player.playTracks(tracks, index: i - 1);
-                openNowPlaying(context);
-              }
+              // Play from this song on (Now Playing opens from the mini player).
+              void play() => player.playTracks(tracks, index: i - 1);
 
               // Album pages show "1  Song title  3:07" like a track listing;
               // artist pages use the normal row with cover art.
@@ -102,7 +105,7 @@ class CollectionScreen extends StatelessWidget {
                     child: Text(
                       '${track.trackNumber ?? i}',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
                   title: Text(
@@ -118,7 +121,7 @@ class CollectionScreen extends StatelessWidget {
                   ),
                   trailing: Text(
                     formatSeconds(track.durationSeconds),
-                    style: const TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: AppColors.textSecondary),
                   ),
                 );
               }

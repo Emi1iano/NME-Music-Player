@@ -95,7 +95,7 @@ class StatsScreen extends StatelessWidget {
                   ),
                 ),
                 if (top.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.all(32),
                     child: Text(
                       'Nothing yet. A play counts after 30 seconds of listening '
@@ -118,7 +118,7 @@ class StatsScreen extends StatelessWidget {
                               child: Text(
                                 '${i + 1}',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppColors.textSecondary,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -142,9 +142,7 @@ class StatsScreen extends StatelessWidget {
                           library.artistName(track.artistId),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                          ),
+                          style: TextStyle(color: AppColors.textSecondary),
                         ),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -158,7 +156,7 @@ class StatsScreen extends StatelessWidget {
                             ),
                             Text(
                               formatListenTime(s.playtimeSeconds),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 12,
                               ),
@@ -214,7 +212,7 @@ class _WeekChartState extends State<_WeekChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'This week',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
@@ -226,10 +224,7 @@ class _WeekChartState extends State<_WeekChart> {
           // The tapped day's value (text color, not the bar color).
           Text(
             '$shownLabel: ${formatListenTime(shownSeconds)}',
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
           const SizedBox(height: 16),
           Semantics(
@@ -323,7 +318,7 @@ class _StatCard extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
         const SizedBox(height: 6),
         Text(

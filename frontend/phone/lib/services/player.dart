@@ -267,9 +267,6 @@ class Player {
   void _startNewListen() {
     _listenedThisPlay = 0;
     _countedThisPlay = false;
-    // Playing a song that came from a sync clears its "NEW" tag.
-    final track = currentTrack;
-    if (track != null) Library.instance.clearNew(track.id);
   }
 
   /// Called every second: adds listening time while audio is actually playing,

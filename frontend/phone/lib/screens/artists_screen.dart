@@ -54,7 +54,7 @@ class _ArtistsScreenState extends State<ArtistsScreen> {
                   child: Center(
                     child: Text(
                       library.artists.isEmpty ? 'No artists yet' : 'No matches',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
                 )
@@ -101,7 +101,7 @@ class _ArtistTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
       ),
-      trailing: const Icon(
+      trailing: Icon(
         Icons.chevron_right_rounded,
         color: AppColors.textSecondary,
       ),

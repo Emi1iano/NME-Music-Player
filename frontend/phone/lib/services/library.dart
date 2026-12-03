@@ -65,10 +65,6 @@ class Library extends ChangeNotifier {
   final _artistNames = <String, String>{}; // artistId -> display name
 
   SortMode _sortMode = SortMode.title;
-  // Songs that arrived from another device and haven't been played yet
-  // (they get a "NEW" tag). Saved, so the tag survives restarting the app.
-  Set<String> _newIds = {};
-  static const _newPrefsKey = 'new_from_sync';
   bool scanning = true; // true while the folder is being read (shows a spinner)
   bool _scanInProgress = false; // stops two scans from running at the same time
 
@@ -127,7 +123,6 @@ class Library extends ChangeNotifier {
     await _checkWritable();
     // Songs the other device sends, renames or deletes during a sync.
     Backend.instance.onFilesChanged = scan;
-    Backend.instance.onSongReceived = markNew;
 
     _artDir = Directory(
       p.join((await getApplicationCacheDirectory()).path, 'art'),
@@ -138,7 +133,6 @@ class Library extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getInt('sortMode') ?? 0;
     _sortMode = SortMode.values[saved.clamp(0, SortMode.values.length - 1)];
-    _newIds = prefs.getStringList(_newPrefsKey)?.toSet() ?? {};
   }
 
   /// Older versions kept songs in `baseDir/music` (and 1.2 in
@@ -253,7 +247,6 @@ class Library extends ChangeNotifier {
       AppLog.instance.info(
         'Deleted "${track.id}" (backend will tell the other device)',
       );
-      clearNew(track.id);
       await scan();
       return true;
     }
@@ -265,7 +258,6 @@ class Library extends ChangeNotifier {
       return false;
     }
     AppLog.instance.info('Deleted "${track.id}" on this device only');
-    clearNew(track.id);
     await scan();
     return true;
   }
@@ -278,28 +270,6 @@ class Library extends ChangeNotifier {
   /// Shows it again ("Undo", or the delete is done and it's gone anyway).
   void unhideTrack(String trackId) {
     if (_hidden.remove(trackId)) notifyListeners();
-  }
-
-  /// True for a song that arrived by sync and hasn't been played yet.
-  bool isNew(String trackId) => _newIds.contains(trackId);
-
-  /// A song arrived from the other device. Its id is its path inside the
-  /// Music folder; received songs are saved at the top of it, so that's the
-  /// file name.
-  void markNew(String trackId) {
-    if (_newIds.add(trackId)) _saveNew();
-  }
-
-  /// The song was played (or deleted): drop its "NEW" tag.
-  void clearNew(String trackId) {
-    if (_newIds.remove(trackId)) _saveNew();
-  }
-
-  void _saveNew() {
-    notifyListeners();
-    SharedPreferences.getInstance().then(
-      (prefs) => prefs.setStringList(_newPrefsKey, _newIds.toList()),
-    );
   }
 
   /// Changes the Songs tab order and remembers the choice for next time.

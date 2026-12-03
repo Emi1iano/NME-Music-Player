@@ -83,7 +83,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                   child: Center(
                     child: Text(
                       library.albums.isEmpty ? 'No albums yet' : 'No matches',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
                 )
@@ -156,10 +156,7 @@ class _AlbumCard extends StatelessWidget {
               _albumLine(album),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 14,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
             ),
           ],
         ),

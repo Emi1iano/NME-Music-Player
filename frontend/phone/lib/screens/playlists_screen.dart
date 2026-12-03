@@ -10,7 +10,7 @@ import '../theme.dart';
 import '../widgets/artwork.dart';
 import '../widgets/common.dart';
 import '../widgets/glass.dart';
-import 'now_playing_screen.dart';
+import '../widgets/mini_player.dart';
 
 /// The Playlists tab: a list of your playlists plus a + button to make one.
 class PlaylistsScreen extends StatelessWidget {
@@ -49,13 +49,13 @@ class PlaylistsScreen extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.queue_music_rounded,
                             size: 64,
                             color: AppColors.textSecondary,
                           ),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             'No playlists yet',
                             style: TextStyle(color: AppColors.textSecondary),
                           ),
@@ -88,9 +88,7 @@ class PlaylistsScreen extends StatelessWidget {
                           ),
                           subtitle: Text(
                             plural(tracks.length, 'song'),
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: TextStyle(color: AppColors.textSecondary),
                           ),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: () => Navigator.of(context).push(
@@ -133,6 +131,8 @@ class PlaylistDetailScreen extends StatelessWidget {
         if (playlist == null) return const Scaffold();
         final tracks = tracksIn(playlist);
         return Scaffold(
+          extendBody: true, // the list runs under the floating mini player
+          bottomNavigationBar: const FloatingMiniPlayer(),
           appBar: AppBar(
             title: Text(playlist.name),
             actions: [
@@ -197,7 +197,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                 ),
                 Expanded(
                   child: tracks.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Padding(
                             padding: EdgeInsets.all(32),
                             child: Text(
@@ -230,6 +230,10 @@ class _PlaylistTracks extends StatelessWidget {
     final playlists = Playlists.instance;
     final library = Library.instance;
     return ReorderableListView.builder(
+      // Room for the floating mini player at the bottom.
+      padding: EdgeInsets.only(
+        bottom: 16 + MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: tracks.length,
       buildDefaultDragHandles: false,
       onReorderItem: (oldIndex, newIndex) {
@@ -269,11 +273,11 @@ class _PlaylistTracks extends StatelessWidget {
               library.artistName(track.artistId),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: AppColors.textSecondary),
             ),
             trailing: ReorderableDragStartListener(
               index: i,
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.all(12),
                 child: Icon(
                   Icons.drag_handle_rounded,
@@ -281,10 +285,7 @@ class _PlaylistTracks extends StatelessWidget {
                 ),
               ),
             ),
-            onTap: () {
-              Player.instance.playTracks(tracks, index: i);
-              openNowPlaying(context);
-            },
+            onTap: () => Player.instance.playTracks(tracks, index: i),
           ),
         );
       },

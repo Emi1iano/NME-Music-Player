@@ -98,10 +98,6 @@ class Backend extends ChangeNotifier {
   /// deleted by the other device), so the library can rescan. Set by Library.
   VoidCallback? onFilesChanged;
 
-  /// Called with the file name of each song that arrives from the other
-  /// device (for the "NEW" tag). Set by Library.
-  void Function(String name)? onSongReceived;
-
   // Where the backend keeps the key, and where older backends kept it.
   File get _keyFile => File(p.join(baseDir, appFolder, 'key.txt'));
   List<File> get _olderKeyFiles => [
@@ -545,7 +541,6 @@ class Backend extends ChangeNotifier {
         final name = m?.group(1)?.trim();
         if (name != null && name.isNotEmpty) {
           receivedSongs.add(name);
-          onSongReceived?.call(name);
         }
         _filesChanged();
       } else if (line.startsWith('Error recieving') &&

@@ -148,7 +148,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Text(
                   backend.unavailableReason ?? 'Sync is not available',
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppColors.textSecondary),
                 ),
               );
             }
@@ -225,7 +225,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Your sync key',
                               style: TextStyle(
                                 color: AppColors.textSecondary,
@@ -257,7 +257,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                   const SizedBox(height: 4),
                   Text(
                     syncSummary(backend),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 13,
                     ),
@@ -268,7 +268,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                     const SizedBox(height: 8),
                     Text(
                       progress,
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: AppColors.textSecondary),
                     ),
                   ],
                   if (backend.receivedSongs.isNotEmpty) ...[
@@ -306,7 +306,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                         reverse: true,
                         child: Text(
                           backend.syncLines.join('\n'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 12,
                             color: AppColors.textSecondary,
@@ -372,7 +372,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'Both devices tap Sync now with the same key. They connect through '
                     'the sync server, send each other the songs the other one is '
                     'missing, and finish by themselves.',
@@ -470,7 +470,7 @@ class _ReceivedSongs extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        Text(
           'New from the other device',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
         ),
@@ -486,10 +486,7 @@ class _ReceivedSongs extends StatelessWidget {
         if (names.length > _shown)
           Text(
             'and ${names.length - _shown} more',
-            style: const TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
           ),
       ],
     );
@@ -505,7 +502,7 @@ class _StatusRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final (Widget icon, String text) = switch (backend.syncState) {
       SyncState.idle => (
-        const Icon(Icons.sync_rounded, color: AppColors.textSecondary),
+        Icon(Icons.sync_rounded, color: AppColors.textSecondary),
         'Ready to sync',
       ),
       SyncState.connecting => (
@@ -530,7 +527,7 @@ class _StatusRow extends StatelessWidget {
         backend.syncError ?? 'Stopping sync…',
       ),
       SyncState.cancelled => (
-        const Icon(Icons.stop_circle_outlined, color: AppColors.textSecondary),
+        Icon(Icons.stop_circle_outlined, color: AppColors.textSecondary),
         'Sync cancelled',
       ),
       SyncState.noPartner => (

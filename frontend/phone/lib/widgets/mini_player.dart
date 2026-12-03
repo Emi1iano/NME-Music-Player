@@ -2,14 +2,27 @@ import 'package:flutter/material.dart';
 
 import '../models/track.dart';
 import '../screens/now_playing_screen.dart';
-import '../services/appearance.dart';
 import '../services/library.dart';
 import '../services/player.dart';
 import '../theme.dart';
 import 'artwork.dart';
 import 'glass.dart';
 
-/// Small bar above the tabs so you can get back to Now Playing.
+/// The mini player floating at the bottom of a page that has no tab bar
+/// (album, artist and playlist pages), so Now Playing is one tap away there
+/// too. Use as the Scaffold's bottomNavigationBar, with extendBody: true.
+class FloatingMiniPlayer extends StatelessWidget {
+  const FloatingMiniPlayer({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SafeArea(
+    top: false,
+    minimum: EdgeInsets.fromLTRB(12, 0, 12, 2),
+    child: MiniPlayer(),
+  );
+}
+
+/// Small bar above the tabs: tap it to open Now Playing.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
@@ -24,25 +37,20 @@ class MiniPlayer extends StatelessWidget {
         final track = snapshot.data;
         // Nothing loaded yet -> take up no space at all.
         if (track == null) return const SizedBox.shrink();
-        // Glass style: a floating rounded frosted card above the tab bar.
-        if (Appearance.instance.glass) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: GlassPill(
-              radius: 22,
-              child: _bar(context, player, track, Colors.transparent),
-            ),
-          );
-        }
-        return _bar(context, player, track, AppColors.surfaceHigh);
+        // A floating rounded frosted card above the tab bar.
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: GlassPill(radius: 22, child: _bar(context, player, track)),
+        );
       },
     );
   }
 
-  Widget _bar(BuildContext context, Player player, Track track, Color color) {
+  Widget _bar(BuildContext context, Player player, Track track) {
     return Material(
-      color: color,
+      color: Colors.transparent, // the glass shape behind provides the color
       child: InkWell(
+        // The only way to open Now Playing (it slides up).
         onTap: () => openNowPlaying(context),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -71,14 +79,11 @@ class MiniPlayer extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
               child: Row(
                 children: [
-                  CoverHero(
-                    // grows into Now Playing's cover (if Cover animation is on)
-                    child: Artwork(
-                      imagePath: track.artworkPath,
-                      size: 40,
-                      radius: 4,
-                      name: track.title,
-                    ),
+                  Artwork(
+                    imagePath: track.artworkPath,
+                    size: 40,
+                    radius: 4,
+                    name: track.title,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -95,7 +100,7 @@ class MiniPlayer extends StatelessWidget {
                           Library.instance.artistName(track.artistId),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 13,
                           ),

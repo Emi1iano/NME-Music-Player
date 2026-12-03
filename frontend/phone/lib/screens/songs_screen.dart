@@ -2,19 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../models/track.dart';
 import '../services/appearance.dart';
-import '../services/backend.dart';
 import '../services/library.dart';
 import '../services/player.dart';
 import '../services/stats.dart';
 import '../theme.dart';
-import '../widgets/artwork.dart';
 import '../widgets/common.dart';
-import '../widgets/sync_sheet.dart';
 import '../widgets/track_tile.dart';
-import 'now_playing_screen.dart';
 import 'settings_screen.dart';
 
-/// Landing page: settings, refresh, sort, search, Play / Shuffle, song list.
+/// Landing page: search, Play / Shuffle, song list. (The buttons above it
+/// are the shared top bar, see HomeShell.)
 class SongsScreen extends StatefulWidget {
   const SongsScreen({super.key});
 
@@ -26,12 +23,10 @@ class _SongsScreenState extends State<SongsScreen> {
   final _search = TextEditingController(); // holds the search box text
   String _query = '';
   final _scroll = ScrollController(); // the song list (for the A–Z scroller)
-  final _headerKey =
-      GlobalKey(); // the "Recently added/played" rows above the songs
 
   // Every song row is exactly this tall (row + 1 divider), so the A–Z
   // scroller can work out where a letter starts without building every row.
-  double get _rowExtent => Appearance.instance.compactRows ? 61 : 73;
+  double get _rowExtent => trackRowHeight(Appearance.instance.rowSize) + 1;
 
   /// Songs whose title, artist or album contains the search text.
   List<Track> _filtered(Library library) {
@@ -73,7 +68,6 @@ class _SongsScreenState extends State<SongsScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _TopBar(library: library),
               LibrarySearchBar(
                 controller: _search,
                 hint: 'Search songs, artists, albums',
@@ -93,7 +87,7 @@ class _SongsScreenState extends State<SongsScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: Text(
                     _countLine(tracks),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontSize: 13,
                     ),
@@ -121,7 +115,7 @@ class _SongsScreenState extends State<SongsScreen> {
     }
     if (library.tracks.isEmpty) return _EmptyLibrary(library: library);
     if (tracks.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           'No matches',
           style: TextStyle(color: AppColors.textSecondary),
@@ -154,10 +148,6 @@ class _SongsScreenState extends State<SongsScreen> {
         builder: (context, snapshot) => CustomScrollView(
           controller: _scroll,
           slivers: [
-            if (!searching && appearance.recentRows)
-              SliverToBoxAdapter(
-                child: _RecentRows(key: _headerKey, library: library),
-              ),
             // Fixed-height rows: only the ones on screen are built, so it
             // stays fast even with thousands of songs.
             SliverFixedExtentList(
@@ -182,16 +172,14 @@ class _SongsScreenState extends State<SongsScreen> {
                                     Stats.instance.of(track.id).playCount,
                                     'play',
                                   ),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppColors.textSecondary,
                                   ),
                                 )
                               : null,
-                          // Tap: play the list starting at this song and open Now Playing.
-                          onTap: () {
-                            player.playTracks(tracks, index: i);
-                            openNowPlaying(context);
-                          },
+                          // Tap: play the list starting at this song. (Now
+                          // Playing opens from the mini player at the bottom.)
+                          onTap: () => player.playTracks(tracks, index: i),
                           // Long-press: Play next / Add to queue / ... / Delete.
                           onLongPress: () => showSongActions(context, track),
                         ),
@@ -230,12 +218,7 @@ class _SongsScreenState extends State<SongsScreen> {
           child: _LetterScroller(
             letters: starts.keys.toList(),
             onLetter: (letter) {
-              final header =
-                  (_headerKey.currentContext?.findRenderObject() as RenderBox?)
-                      ?.size
-                      .height ??
-                  0;
-              final target = header + starts[letter]! * _rowExtent;
+              final target = starts[letter]! * _rowExtent;
               _scroll.jumpTo(target.clamp(0, _scroll.position.maxScrollExtent));
             },
           ),
@@ -409,248 +392,6 @@ class _LetterScrollerState extends State<_LetterScroller> {
   }
 }
 
-/// "Recently added" and "Recently played": rows of covers you scroll
-/// sideways, above the song list. Tap to play, hold for the song menu.
-class _RecentRows extends StatelessWidget {
-  final Library library;
-  const _RecentRows({super.key, required this.library});
-
-  @override
-  Widget build(BuildContext context) {
-    final added = [...library.tracks]
-      ..sort(
-        (a, b) =>
-            (b.dateAdded ?? DateTime(0)).compareTo(a.dateAdded ?? DateTime(0)),
-      );
-    final played = [
-      for (final s
-          in Stats.instance.all.where((s) => s.lastPlayed != null).toList()
-            ..sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!)))
-        ?library.trackById(s.trackId), // skip songs no longer in the library
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _CoverRow(title: 'Recently added', tracks: added.take(10).toList()),
-        if (played.isNotEmpty)
-          _CoverRow(title: 'Recently played', tracks: played.take(10).toList()),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Text(
-            'All songs',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CoverRow extends StatelessWidget {
-  final String title;
-  final List<Track> tracks;
-  const _CoverRow({required this.title, required this.tracks});
-
-  static const _art = 120.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final library = Library.instance;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-        ),
-        SizedBox(
-          height: _art + 44,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: tracks.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (context, i) {
-              final track = tracks[i];
-              return GestureDetector(
-                onTap: () {
-                  Player.instance.playTracks(tracks, index: i, shuffle: false);
-                  openNowPlaying(context);
-                },
-                onLongPress: () => showSongActions(context, track),
-                child: SizedBox(
-                  width: _art,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Stack(
-                        children: [
-                          Artwork(
-                            imagePath: track.artworkPath,
-                            size: _art,
-                            radius: 8,
-                            name: track.title,
-                          ),
-                          if (library.isNew(track.id) &&
-                              Appearance.instance.newTags)
-                            const Positioned(left: 6, top: 6, child: NewTag()),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                      Text(
-                        library.artistName(track.artistId),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Settings button on the left; refresh and sort buttons on the right.
-class _TopBar extends StatelessWidget {
-  final Library library;
-  const _TopBar({required this.library});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_rounded),
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-          ),
-          const Spacer(),
-          IconButton(
-            tooltip: 'Import songs',
-            icon: const Icon(Icons.add_rounded),
-            onPressed: () => importSongs(context),
-          ),
-          // Sync with another device (the library rescans by itself: at
-          // startup, when you come back to the app, and after imports).
-          ListenableBuilder(
-            listenable: Backend.instance,
-            builder: (context, _) {
-              final backend = Backend.instance;
-              final busy = backend.isSyncing;
-              // The badge counts changes the next sync will send.
-              final pending = backend.pendingChanges;
-              return IconButton(
-                tooltip: busy
-                    ? 'Syncing…'
-                    : pending > 0
-                    ? 'Sync ($pending waiting)'
-                    : 'Sync',
-                icon: Badge(
-                  isLabelVisible: pending > 0 && !busy,
-                  label: Text(pending > 99 ? '99+' : '$pending'),
-                  backgroundColor: AppColors.accent,
-                  textColor: AppColors.onAccent,
-                  child: _SyncIcon(spinning: busy),
-                ),
-                onPressed: () => showSyncSheet(context),
-              );
-            },
-          ),
-          PopupMenuButton<SortMode>(
-            tooltip: 'Sort',
-            icon: const Icon(Icons.swap_vert_rounded),
-            initialValue: library.sortMode,
-            onSelected: library.setSortMode,
-            itemBuilder: (_) => [
-              for (final mode in SortMode.values)
-                CheckedPopupMenuItem(
-                  value: mode,
-                  checked: mode == library.sortMode,
-                  child: Text(mode.label),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The sync arrows; they turn while a sync is running.
-class _SyncIcon extends StatefulWidget {
-  final bool spinning;
-  const _SyncIcon({required this.spinning});
-
-  @override
-  State<_SyncIcon> createState() => _SyncIconState();
-}
-
-class _SyncIconState extends State<_SyncIcon>
-    with SingleTickerProviderStateMixin {
-  late final _turn = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.spinning) _turn.repeat();
-  }
-
-  @override
-  void didUpdateWidget(_SyncIcon old) {
-    super.didUpdateWidget(old);
-    if (widget.spinning && !_turn.isAnimating) {
-      _turn.repeat();
-    } else if (!widget.spinning && _turn.isAnimating) {
-      // Finish the current turn so the arrows don't stop at an odd angle.
-      _turn.forward().then((_) => _turn.reset());
-    }
-  }
-
-  @override
-  void dispose() {
-    _turn.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RotationTransition(
-      turns: Tween(begin: 0.0, end: -1.0).animate(_turn),
-      child: Icon(
-        Icons.sync_rounded,
-        color: widget.spinning ? AppColors.accent : null,
-      ),
-    );
-  }
-}
-
 /// Shown when the Music folder has no songs yet: explains how to add some.
 class _EmptyLibrary extends StatelessWidget {
   final Library library;
@@ -664,7 +405,7 @@ class _EmptyLibrary extends StatelessWidget {
         padding: const EdgeInsets.all(32),
         children: [
           const SizedBox(height: 40),
-          const Icon(
+          Icon(
             Icons.library_music_rounded,
             size: 64,
             color: AppColors.textSecondary,
@@ -676,7 +417,7 @@ class _EmptyLibrary extends StatelessWidget {
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Import songs from your phone (Downloads, Drive, Files...) '
             'and they\'ll show up here.',
             textAlign: TextAlign.center,
@@ -696,7 +437,7 @@ class _EmptyLibrary extends StatelessWidget {
           Text(
             'Or: ${howToAddMusic()}',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.textSecondary,
               fontSize: 12,
               height: 1.4,
