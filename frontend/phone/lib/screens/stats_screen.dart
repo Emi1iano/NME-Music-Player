@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/appearance.dart';
+import '../services/backend.dart';
 import '../services/library.dart';
 import '../services/stats.dart';
 import '../theme.dart';
@@ -30,7 +31,8 @@ class StatsScreen extends StatelessWidget {
                 builder: (c) => AlertDialog(
                   title: const Text('Reset listening stats?'),
                   content: const Text(
-                    'Play counts and listening time go back to zero.',
+                    "This phone's play counts, listening time and daily "
+                    'chart go back to zero. Plays from your other devices stay.',
                   ),
                   actions: [
                     TextButton(
@@ -44,7 +46,7 @@ class StatsScreen extends StatelessWidget {
                   ],
                 ),
               );
-              if (ok == true) await stats.reset();
+              if (ok == true) await Backend.instance.resetMyStats();
             },
           ),
         ],

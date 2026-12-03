@@ -9,91 +9,202 @@ import 'package:path_provider/path_provider.dart';
 import '../models/playback_stats.dart';
 import 'app_log.dart';
 
-/// Play counts and listening time per track, saved as JSON.
+/// Play counts and listening time per track.
 ///
-/// Keyed by Track.id (the path inside the Music folder), which is what the
-/// backend's `update [path] playcount` / `update [path] playtime` commands use.
+/// The backend's song table (music_table.txt) is the source of truth: it has
+/// this phone's own column and one column per other device. [Backend] reads
+/// it at startup and after every sync and hands it over with [setFromTable];
+/// nothing here writes those numbers back.
+///
+/// Listening that hasn't been given to the backend yet is kept apart as "not
+/// sent yet" (saved on the phone). [Backend] gives it to the backend
+/// (`stat [path] set ...`, this phone's own column only) before each sync
+/// and when the app goes to the background, then calls [markSent].
+///
+/// Also saved on the phone: minutes per song per day (the weekly chart) and
+/// when each song was last played. Keyed by Track.id (the path inside the
+/// Music folder).
 class Stats extends ChangeNotifier {
   // Singleton: one shared stats store (Stats.instance).
   Stats._();
   static final Stats instance = Stats._();
 
-  late File _file; // playback_stats.json on the phone
-  final _byTrack = <String, PlaybackStats>{}; // trackId -> its stats
-  late File _dayFile; // listening_by_day.json
-  final _byDay = <String, int>{}; // "2026-10-28" -> seconds listened that day
-  Timer? _saveTimer; // pending "save to disk" (see _changed)
-  // Plays and seconds the OTHER devices recorded, read from the backend's
-  // song table after a sync (trackId -> (plays, seconds)). Not saved here:
-  // the table is re-read at startup. Kept apart from _byTrack because only
-  // this phone's own numbers are sent to the backend.
-  final _fromOthers = <String, (int, int)>{};
+  // Everything saved on the phone, in one file (listening_stats_v2.json).
+  late File _file;
+  // Older versions' files, read once to carry their data over.
+  late File _oldStatsFile; // playback_stats.json
+  late File _oldDayFile; // listening_by_day.json
 
-  /// Loads saved stats from disk at startup.
+  // From the song table: this phone's own column, and the other devices'
+  // columns added up (trackId -> (plays, seconds)).
+  final _sent = <String, (int, int)>{};
+  final _fromOthers = <String, (int, int)>{};
+  // Listening not given to the backend yet (trackId -> (plays, seconds)).
+  final _notSent = <String, (int, int)>{};
+  // "2026-10-28" -> {trackId: seconds listened that day}. Minutes from
+  // before 1.6.7 have no song and are kept under the id "".
+  final _byDay = <String, Map<String, int>>{};
+  final _lastPlayed = <String, DateTime>{};
+  // Play counts from before 1.6.7, used only if the backend can't load
+  // (see finishMigration).
+  Map<String, (int, int)>? _oldCounts;
+
+  Timer? _saveTimer; // pending "save to disk" (see _changed)
+  Future<void> _saving = Future.value(); // saves run one at a time
+
+  /// Loads what's saved on the phone at startup. The song table's numbers
+  /// arrive a moment later from [Backend].
   Future<void> init() async {
     final dir = await getApplicationSupportDirectory();
-    _file = File(p.join(dir.path, 'playback_stats.json'));
-    _dayFile = File(p.join(dir.path, 'listening_by_day.json'));
-    if (await _dayFile.exists()) {
+    _file = File(p.join(dir.path, 'listening_stats_v2.json'));
+    _oldStatsFile = File(p.join(dir.path, 'playback_stats.json'));
+    _oldDayFile = File(p.join(dir.path, 'listening_by_day.json'));
+    // Saves go through a ".tmp" file (see flush), so this one is always whole.
+    if (await _file.exists()) {
       try {
-        final days =
-            jsonDecode(await _dayFile.readAsString()) as Map<String, dynamic>;
-        days.forEach((day, seconds) => _byDay[day] = seconds as int);
+        _read(jsonDecode(await _file.readAsString()) as Map<String, dynamic>);
       } catch (e, st) {
         AppLog.instance.error(
-          'Saved daily listening times were unreadable; starting fresh',
+          'Saved listening stats were unreadable; starting from the song table',
           e,
           st,
         );
       }
+      return;
     }
-    if (!await _file.exists()) return;
+    await _readOldFiles();
+  }
+
+  void _read(Map<String, dynamic> data) {
+    (data['notSent'] as Map<String, dynamic>? ?? {}).forEach((id, v) {
+      final l = v as List;
+      _notSent[id] = (l[0] as int, l[1] as int);
+    });
+    (data['byDay'] as Map<String, dynamic>? ?? {}).forEach((day, songs) {
+      _byDay[day] = {
+        for (final e in (songs as Map<String, dynamic>).entries)
+          e.key: e.value as int,
+      };
+    });
+    (data['lastPlayed'] as Map<String, dynamic>? ?? {}).forEach((id, t) {
+      final time = DateTime.tryParse(t as String);
+      if (time != null) _lastPlayed[id] = time;
+    });
+  }
+
+  /// First start of 1.6.7: bring over the daily minutes (they have no song,
+  /// so they go under "") and when songs were last played. Old play counts
+  /// aren't trusted (they mixed in other devices' plays): the song table has
+  /// the real ones.
+  Future<void> _readOldFiles() async {
     try {
-      final data = jsonDecode(await _file.readAsString()) as List;
-      for (final e in data) {
-        final stats = PlaybackStats.fromMap(e as Map<String, dynamic>);
-        _byTrack[stats.trackId] = stats;
+      if (await _oldDayFile.exists()) {
+        final days = jsonDecode(
+          await _oldDayFile.readAsString(),
+        ) as Map<String, dynamic>;
+        days.forEach((day, seconds) => _byDay[day] = {'': seconds as int});
       }
-    } catch (e, st) {
-      // Corrupt file: start fresh rather than crash.
-      AppLog.instance.error(
-        'Saved listening stats were unreadable; starting fresh',
-        e,
-        st,
-      );
+    } catch (e) {
+      AppLog.instance.warning('Old daily listening times were unreadable', e);
+    }
+    try {
+      if (await _oldStatsFile.exists()) {
+        final old = <String, (int, int)>{};
+        for (final e
+            in jsonDecode(await _oldStatsFile.readAsString()) as List) {
+          final s = PlaybackStats.fromMap(e as Map<String, dynamic>);
+          old[s.trackId] = (s.playCount, s.playtimeSeconds);
+          if (s.lastPlayed != null) _lastPlayed[s.trackId] = s.lastPlayed!;
+        }
+        _oldCounts = old;
+      }
+    } catch (e) {
+      AppLog.instance.warning('Old listening stats were unreadable', e);
+    }
+    _changed();
+  }
+
+  /// Called once at startup after the backend loaded (or didn't). Without a
+  /// backend there's no song table, so the old play counts are kept as "not
+  /// sent yet" instead of being dropped.
+  void finishMigration({required bool backendLoaded}) {
+    final old = _oldCounts;
+    _oldCounts = null;
+    if (old == null) return;
+    if (!backendLoaded) {
+      _notSent.addAll(old);
+      _changed();
+    }
+    // The old files are no longer used.
+    for (final f in [_oldStatsFile, _oldDayFile]) {
+      f.delete().ignore();
     }
   }
 
-  /// Stats for one track, counting every device (this phone plus what the
-  /// other devices sent in syncs). Songs never played get an all-zero object
-  /// instead of null, so screens don't need null checks.
+  /// Stats for one track, counting every device: the song table (this
+  /// phone + other devices) plus this phone's listening not sent yet. Songs
+  /// never played get an all-zero object instead of null, so screens don't
+  /// need null checks.
   PlaybackStats of(String trackId) {
-    final mine = _mine(trackId);
-    final others = _fromOthers[trackId];
-    if (others == null) return mine;
-    return mine.copyWith(
-      playCount: mine.playCount + others.$1,
-      playtimeSeconds: mine.playtimeSeconds + others.$2,
+    final (plays, seconds) = _add(
+      _add(_sent[trackId], _notSent[trackId]),
+      _fromOthers[trackId],
+    );
+    return PlaybackStats(
+      trackId: trackId,
+      playCount: plays,
+      playtimeSeconds: seconds,
+      lastPlayed: _lastPlayed[trackId],
     );
   }
 
-  /// This phone's own stats for a track (what gets sent to the backend).
-  PlaybackStats _mine(String trackId) =>
-      _byTrack[trackId] ?? PlaybackStats(trackId: trackId, playCount: 0);
-
-  /// Only this phone's own listening (for the backend, and "recently played").
-  Iterable<PlaybackStats> get mine => _byTrack.values;
+  static (int, int) _add((int, int)? a, (int, int)? b) =>
+      ((a?.$1 ?? 0) + (b?.$1 ?? 0), (a?.$2 ?? 0) + (b?.$2 ?? 0));
 
   /// Every track with stats from any device, combined.
   Iterable<PlaybackStats> get all =>
-      {..._byTrack.keys, ..._fromOthers.keys}.map(of);
+      {..._sent.keys, ..._notSent.keys, ..._fromOthers.keys}.map(of);
 
-  /// Replaces what the other devices have recorded (Backend reads it from
-  /// its song table after each sync). Screens redraw.
-  void setFromOtherDevices(Map<String, (int, int)> stats) {
+  /// Songs with listening the backend hasn't been given yet.
+  Iterable<String> get notSentIds => _notSent.keys;
+
+  /// This phone's own total for a song (song table + not sent yet): what to
+  /// give the backend, and the part of [notSentIds] it includes.
+  ((int, int) total, (int, int) notSent) ownTotal(String trackId) {
+    final notSent = _notSent[trackId] ?? (0, 0);
+    return (_add(_sent[trackId], notSent), notSent);
+  }
+
+  /// The backend now has [total] as this phone's numbers for the song.
+  /// [notSent] is the part of it that was "not sent yet" when it was read;
+  /// listening added since then stays not sent.
+  void markSent(String trackId, (int, int) total, (int, int) notSent) {
+    _sent[trackId] = total;
+    final left = _notSent[trackId];
+    if (left != null) {
+      final rest = (left.$1 - notSent.$1, left.$2 - notSent.$2);
+      if (rest.$1 <= 0 && rest.$2 <= 0) {
+        _notSent.remove(trackId);
+      } else {
+        _notSent[trackId] = rest;
+      }
+    }
+    _changed();
+  }
+
+  /// The numbers in the backend's song table (read at startup and after
+  /// every sync): this phone's own column and the other devices' columns,
+  /// per song. They replace what was shown before.
+  void setFromTable({
+    required Map<String, (int, int)> own,
+    required Map<String, (int, int)> others,
+  }) {
+    _sent
+      ..clear()
+      ..addAll(own);
     _fromOthers
       ..clear()
-      ..addAll(stats);
+      ..addAll(others);
     notifyListeners();
   }
 
@@ -113,47 +224,54 @@ class Stats extends ChangeNotifier {
   }
 
   /// Adds listening time to a track (the player calls this every second).
-  /// PlaybackStats fields are final, so we store an updated copy.
   void addPlaytime(String trackId, int seconds) {
-    final day = dayKey(DateTime.now());
-    _byDay[day] = (_byDay[day] ?? 0) + seconds;
-    final s = _mine(trackId);
-    _byTrack[trackId] = s.copyWith(
-      playtimeSeconds: s.playtimeSeconds + seconds,
-      lastPlayed: DateTime.now(),
-    );
+    final day = _byDay.putIfAbsent(dayKey(DateTime.now()), () => {});
+    day[trackId] = (day[trackId] ?? 0) + seconds;
+    final (plays, secs) = _notSent[trackId] ?? (0, 0);
+    _notSent[trackId] = (plays, secs + seconds);
+    _lastPlayed[trackId] = DateTime.now();
     _changed();
   }
 
   /// Adds one play to a track (the player decides when a listen counts).
   void recordPlay(String trackId) {
-    final s = _mine(trackId);
-    _byTrack[trackId] = s.copyWith(
-      playCount: s.playCount + 1,
-      lastPlayed: DateTime.now(),
-    );
+    final (plays, secs) = _notSent[trackId] ?? (0, 0);
+    _notSent[trackId] = (plays + 1, secs);
+    _lastPlayed[trackId] = DateTime.now();
     _changed();
   }
 
   /// A song file was renamed, so its id (path) changed: keep its stats.
+  /// (The backend renames it in the song table itself.)
   void renameTrack(String oldId, String newId) {
-    final others = _fromOthers.remove(oldId);
-    if (others != null) _fromOthers[newId] = others;
-    final s = _byTrack.remove(oldId);
-    if (s == null) return;
-    _byTrack[newId] = PlaybackStats(
-      trackId: newId,
-      playCount: s.playCount,
-      playtimeSeconds: s.playtimeSeconds,
-      lastPlayed: s.lastPlayed,
-    );
+    void move<T>(Map<String, T> map) {
+      final v = map.remove(oldId);
+      if (v != null) map[newId] = v;
+    }
+
+    move(_sent);
+    move(_fromOthers);
+    move(_notSent);
+    move(_lastPlayed);
+    for (final day in _byDay.values) {
+      move(day);
+    }
     _changed();
   }
 
-  /// A song was deleted: drop its stats.
+  /// A song was deleted: drop all its stats, including its minutes in the
+  /// daily chart. (The backend marks it deleted in the song table, and
+  /// those rows aren't read back.)
   void forgetTrack(String trackId) {
+    _sent.remove(trackId);
     _fromOthers.remove(trackId);
-    if (_byTrack.remove(trackId) != null) _changed();
+    _notSent.remove(trackId);
+    _lastPlayed.remove(trackId);
+    for (final day in _byDay.values) {
+      day.remove(trackId);
+    }
+    _byDay.removeWhere((_, songs) => songs.isEmpty);
+    _changed();
   }
 
   /// Seconds listened on each of the last [days] days, oldest first, ending
@@ -164,7 +282,8 @@ class Stats extends ChangeNotifier {
       for (var i = days - 1; i >= 0; i--)
         (
           today.subtract(Duration(days: i)),
-          _byDay[dayKey(today.subtract(Duration(days: i)))] ?? 0,
+          (_byDay[dayKey(today.subtract(Duration(days: i)))] ?? const {}).values
+              .fold(0, (sum, s) => sum + s),
         ),
     ];
   }
@@ -173,10 +292,15 @@ class Stats extends ChangeNotifier {
   static String dayKey(DateTime time) =>
       '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
 
-  /// Clears everything (the reset button on the Listening Stats screen).
+  /// Clears everything shown: totals, the daily chart, last played. Used by
+  /// the Reset buttons; [Backend] also zeroes or empties the song table, so
+  /// the numbers don't come back on the next reload.
   Future<void> reset() async {
-    _byTrack.clear();
+    _sent.clear();
+    _fromOthers.clear();
+    _notSent.clear();
     _byDay.clear();
+    _lastPlayed.clear();
     _changed();
     await flush();
   }
@@ -189,15 +313,36 @@ class Stats extends ChangeNotifier {
     _saveTimer ??= Timer(const Duration(seconds: 10), flush);
   }
 
-  /// Writes all stats to disk now (also called when the app goes to the
-  /// background, so nothing is lost if the phone kills the app).
-  Future<void> flush() async {
+  /// Writes everything to disk now (also called when the app goes to the
+  /// background, so nothing is lost if the phone closes the app).
+  ///
+  /// Saves safely: the data goes to a ".tmp" file first, which then replaces
+  /// the real one in a single step. If the app is closed mid-save, the old
+  /// file is still whole (an interrupted write used to leave it empty and
+  /// wipe the stats). Saves run one at a time.
+  Future<void> flush() {
     _saveTimer?.cancel();
     _saveTimer = null;
-    await _file.writeAsString(jsonEncode([for (final s in all) s.toMap()]));
-    // Keep a year of daily totals; older days aren't shown anywhere.
-    final cutoff = dayKey(DateTime.now().subtract(const Duration(days: 366)));
-    _byDay.removeWhere((day, _) => day.compareTo(cutoff) < 0);
-    await _dayFile.writeAsString(jsonEncode(_byDay));
+    return _saving = _saving.then((_) async {
+      // Keep a year of days; older ones aren't shown anywhere.
+      final cutoff = dayKey(DateTime.now().subtract(const Duration(days: 366)));
+      _byDay.removeWhere((day, _) => day.compareTo(cutoff) < 0);
+      final json = jsonEncode({
+        'notSent': {
+          for (final e in _notSent.entries) e.key: [e.value.$1, e.value.$2],
+        },
+        'byDay': _byDay,
+        'lastPlayed': {
+          for (final e in _lastPlayed.entries) e.key: e.value.toIso8601String(),
+        },
+      });
+      try {
+        final tmp = File('${_file.path}.tmp');
+        await tmp.writeAsString(json, flush: true);
+        await tmp.rename(_file.path);
+      } catch (e, st) {
+        AppLog.instance.error('Could not save listening stats', e, st);
+      }
+    });
   }
 }

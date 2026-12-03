@@ -84,6 +84,8 @@ class MiniPlayer extends StatelessWidget {
                     size: 40,
                     radius: 4,
                     name: track.title,
+                    playing:
+                        true, // the mini player always shows the playing song
                   ),
                   const SizedBox(width: 12),
                   Expanded(

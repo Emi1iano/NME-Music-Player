@@ -83,6 +83,7 @@ class NowPlayingScreen extends StatelessWidget {
                           size: artSize,
                           radius: 12,
                           name: track?.title,
+                          playing: track != null,
                         ),
                         const Spacer(),
                         Padding(
@@ -878,6 +879,7 @@ class _BottomRow extends StatelessWidget {
         size: 40,
         radius: 4,
         name: track.title,
+        playing: isCurrent,
       ),
       title: Text(
         track.title,
