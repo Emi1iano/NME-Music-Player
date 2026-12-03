@@ -175,6 +175,8 @@ class Backend extends ChangeNotifier {
       }
     }
 
+    _loadOtherDeviceStats();
+
     key = await readKey();
     if (key == null) {
       // Emiliano's design: a device gets a key the first time the app runs,
@@ -434,6 +436,8 @@ class Backend extends ChangeNotifier {
         Appearance.instance.vibrate();
       }
       _refreshPending();
+      // The other device's play counts arrived with its hashes: show them.
+      _loadOtherDeviceStats();
       if (syncState != SyncState.finished) _setAsideIncomplete();
       // Rescan after every sync: besides songs arriving, the backend now
       // applies the other device's deletes, removes and renames to our files.
@@ -718,6 +722,52 @@ class Backend extends ChangeNotifier {
     }
   }
 
+  /// Reads the play counts and listening time the OTHER devices sent in
+  /// syncs from music_table.txt (one column per device id, see
+  /// _repairTablePaths for the layout) and hands their totals per song to
+  /// [Stats], so screens show plays from every device. The backend only
+  /// stores them; this phone's own numbers stay in Stats. Only call between
+  /// backend commands.
+  void _loadOtherDeviceStats() {
+    try {
+      final file = File(p.join(baseDir, appFolder, 'music_table.txt'));
+      if (!file.existsSync()) return;
+      final b = file.readAsBytesSync();
+      if (b.isEmpty) return;
+      final ids = b[0];
+      var i = 1 + 4 * ids;
+      if (i >= b.length || b[i] != 10) return; // not the format we know
+      i++;
+      final data = ByteData.sublistView(b);
+      final fixedPart = 41 + 8 * ids;
+      final totals = <String, (int, int)>{};
+      while (i + fixedPart <= b.length) {
+        var plays = 0, seconds = 0;
+        for (var d = 0; d < ids; d++) {
+          plays += data.getUint32(i + 41 + 8 * d, Endian.little);
+          seconds += data.getUint32(i + 45 + 8 * d, Endian.little);
+        }
+        final start = i + fixedPart;
+        final end = b.indexOf(10, start);
+        if (end < 0) break;
+        if (plays > 0 || seconds > 0) {
+          final path = utf8.decode(b.sublist(start, end), allowMalformed: true)
+              .replaceAll(' (deleted)', '');
+          final id = p.isWithin(musicPath, path) ? p.relative(path, from: musicPath) : p.basename(path);
+          final before = totals[id] ?? (0, 0);
+          totals[id] = (before.$1 + plays, before.$2 + seconds);
+        }
+        i = end + 1;
+      }
+      Stats.instance.setFromOtherDevices(totals);
+      if (totals.isNotEmpty) {
+        AppLog.instance.info('Backend: other devices have listening stats for ${totals.length} song(s)');
+      }
+    } catch (e) {
+      AppLog.instance.warning("Backend: could not read the other devices' stats", e);
+    }
+  }
+
   static int _u32(Uint8List b) => ByteData.sublistView(b).getUint32(0, Endian.little);
   static Uint8List _u32Bytes(int v) =>
       (ByteData(4)..setUint32(0, v, Endian.little)).buffer.asUint8List();
@@ -924,7 +974,7 @@ class Backend extends ChangeNotifier {
       pushed = jsonDecode(prefs.getString(_pushedStatsPrefsKey) ?? '{}') as Map<String, dynamic>;
     } catch (_) {}
     var sent = 0, failed = 0;
-    for (final s in Stats.instance.all.toList()) {
+    for (final s in Stats.instance.mine.toList()) {
       if (s.playCount <= 0 && s.playtimeSeconds <= 0) continue;
       final before = pushed[s.trackId];
       if (before is List && before.length == 2 &&

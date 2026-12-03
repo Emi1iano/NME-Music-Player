@@ -23,6 +23,11 @@ class Stats extends ChangeNotifier {
   late File _dayFile;                           // listening_by_day.json
   final _byDay = <String, int>{};               // "2026-10-28" -> seconds listened that day
   Timer? _saveTimer;                            // pending "save to disk" (see _changed)
+  // Plays and seconds the OTHER devices recorded, read from the backend's
+  // song table after a sync (trackId -> (plays, seconds)). Not saved here:
+  // the table is re-read at startup. Kept apart from _byTrack because only
+  // this phone's own numbers are sent to the backend.
+  final _fromOthers = <String, (int, int)>{};
 
   /// Loads saved stats from disk at startup.
   Future<void> init() async {
@@ -50,12 +55,38 @@ class Stats extends ChangeNotifier {
     }
   }
 
-  /// Stats for one track. Songs never played get an all-zero object
+  /// Stats for one track, counting every device (this phone plus what the
+  /// other devices sent in syncs). Songs never played get an all-zero object
   /// instead of null, so screens don't need null checks.
-  PlaybackStats of(String trackId) =>
+  PlaybackStats of(String trackId) {
+    final mine = _mine(trackId);
+    final others = _fromOthers[trackId];
+    if (others == null) return mine;
+    return mine.copyWith(
+      playCount: mine.playCount + others.$1,
+      playtimeSeconds: mine.playtimeSeconds + others.$2,
+    );
+  }
+
+  /// This phone's own stats for a track (what gets sent to the backend).
+  PlaybackStats _mine(String trackId) =>
       _byTrack[trackId] ?? PlaybackStats(trackId: trackId, playCount: 0);
 
-  Iterable<PlaybackStats> get all => _byTrack.values;
+  /// Only this phone's own listening (for the backend, and "recently played").
+  Iterable<PlaybackStats> get mine => _byTrack.values;
+
+  /// Every track with stats from any device, combined.
+  Iterable<PlaybackStats> get all =>
+      {..._byTrack.keys, ..._fromOthers.keys}.map(of);
+
+  /// Replaces what the other devices have recorded (Backend reads it from
+  /// its song table after each sync). Screens redraw.
+  void setFromOtherDevices(Map<String, (int, int)> stats) {
+    _fromOthers
+      ..clear()
+      ..addAll(stats);
+    notifyListeners();
+  }
 
   // Totals for the Listening Stats screen. "fold" adds up a value across
   // every item in the list, starting from 0.
@@ -77,7 +108,7 @@ class Stats extends ChangeNotifier {
   void addPlaytime(String trackId, int seconds) {
     final day = dayKey(DateTime.now());
     _byDay[day] = (_byDay[day] ?? 0) + seconds;
-    final s = of(trackId);
+    final s = _mine(trackId);
     _byTrack[trackId] = s.copyWith(
       playtimeSeconds: s.playtimeSeconds + seconds,
       lastPlayed: DateTime.now(),
@@ -87,13 +118,15 @@ class Stats extends ChangeNotifier {
 
   /// Adds one play to a track (the player decides when a listen counts).
   void recordPlay(String trackId) {
-    final s = of(trackId);
+    final s = _mine(trackId);
     _byTrack[trackId] = s.copyWith(playCount: s.playCount + 1, lastPlayed: DateTime.now());
     _changed();
   }
 
   /// A song file was renamed, so its id (path) changed: keep its stats.
   void renameTrack(String oldId, String newId) {
+    final others = _fromOthers.remove(oldId);
+    if (others != null) _fromOthers[newId] = others;
     final s = _byTrack.remove(oldId);
     if (s == null) return;
     _byTrack[newId] = PlaybackStats(
@@ -107,6 +140,7 @@ class Stats extends ChangeNotifier {
 
   /// A song was deleted: drop its stats.
   void forgetTrack(String trackId) {
+    _fromOthers.remove(trackId);
     if (_byTrack.remove(trackId) != null) _changed();
   }
 
