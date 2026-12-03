@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The release build deletes images that no code points to directly. The
+     lock screen / notification controls look up audio_service's play, pause
+     and skip icons by name, so they were deleted too and Android dropped the
+     controls ("You must specify an icon resource id"). Keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*" />
