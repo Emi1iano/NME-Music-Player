@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -54,11 +55,18 @@ class Backend extends ChangeNotifier {
 
   static const _libName = 'libbackend.so';
 
-  /// The backend library. Android loads libbackend.so from the APK; on
-  /// iPhone it is a static library (ios/backend/libbackend*.a) linked into
-  /// the app itself, so its clientAPI is found in the running program.
-  static DynamicLibrary _openLib() =>
-      Platform.isIOS ? DynamicLibrary.process() : DynamicLibrary.open(_libName);
+  /// Android loads libbackend.so from the APK. On iPhone the backend is a
+  /// static library (ios/backend/libbackend*.a) linked into the app; Xcode
+  /// hides its symbols from a by-name lookup, so the app's Swift code
+  /// (AppDelegate.swift) hands over clientAPI's address instead. 0 = not
+  /// known (Android, or before init).
+  static int _iosClientApi = 0;
+
+  /// clientAPI, ready to call. [iosAddress]: _iosClientApi, passed in
+  /// explicitly because background isolates don't share static fields.
+  static _ClientApiDart _clientApi(int iosAddress) => Platform.isIOS
+      ? Pointer<NativeFunction<_ClientApiC>>.fromAddress(iosAddress).asFunction<_ClientApiDart>()
+      : DynamicLibrary.open(_libName).lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
   // v3: Emiliano's simple1 backend keeps a new song table, so add every song
   // again.
   static const _addedPrefsKey = 'backend_added_paths_v3';
@@ -134,7 +142,15 @@ class Backend extends ChangeNotifier {
       return;
     }
     try {
-      _openLib().lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+      if (Platform.isIOS) {
+        _iosClientApi = await const MethodChannel('nme/backend')
+                .invokeMethod<int>('clientApiAddress') ??
+            0;
+        if (_iosClientApi == 0) {
+          throw StateError("the app did not give clientAPI's address");
+        }
+      }
+      _clientApi(_iosClientApi);
       available = true;
     } catch (e, st) {
       unavailableReason = 'Could not load $_libName: $e';
@@ -453,7 +469,7 @@ class Backend extends ChangeNotifier {
       notifyListeners();
     });
     try {
-      await Isolate.spawn(_syncEntry, (command, done.sendPort),
+      await Isolate.spawn(_syncEntry, (command, done.sendPort, _iosClientApi),
           onError: done.sendPort, debugName: 'backend-sync');
     } catch (e, st) {
       done.close();
@@ -475,9 +491,9 @@ class Backend extends ChangeNotifier {
 
   /// Background isolate entry point: runs the sync command, then reports its
   /// exit code back to the app.
-  static void _syncEntry((String, SendPort) args) {
-    final (command, done) = args;
-    done.send(_callNative(command));
+  static void _syncEntry((String, SendPort, int) args) {
+    final (command, done, iosAddress) = args;
+    done.send(_callNative(command, iosAddress));
   }
 
   /// Copies new backend output into the panel and works out the status from
@@ -1140,14 +1156,15 @@ class Backend extends ChangeNotifier {
   /// Creates the isolate closure in a static method so it captures ONLY the
   /// command string. (A closure made inside _run would also capture things
   /// like the Completer, which can't be sent to another isolate.)
-  static Future<int> _runInIsolate(String command) =>
-      Isolate.run(() => _callNative(command));
+  static Future<int> _runInIsolate(String command) {
+    final iosAddress = _iosClientApi;
+    return Isolate.run(() => _callNative(command, iosAddress));
+  }
 
   /// Runs inside the background isolate: open the library, convert the Dart
   /// string to a C string, call clientAPI, free the C string.
-  static int _callNative(String command) {
-    final clientApi =
-        _openLib().lookupFunction<_ClientApiC, _ClientApiDart>('clientAPI');
+  static int _callNative(String command, int iosAddress) {
+    final clientApi = _clientApi(iosAddress);
     final cString = command.toNativeUtf8();
     try {
       return clientApi(cString);

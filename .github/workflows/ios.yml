@@ -27,26 +27,17 @@ jobs:
           flutter-version: 3.47.4
           cache: true
 
-      - run: flutter --version
       - run: flutter pub get
 
       - name: Build for iPhone (no signing)
-        run: |
-          flutter build ios --release --no-codesign -v > build-ios.log 2>&1 || { tail -80 build-ios.log; exit 1; }
-          echo "--- link step"
-          LINK=$(grep -E "clang .*-o .*/Runner.app/Runner( |$)" build-ios.log | grep -v -- "-c " | tail -1)
-          echo "$LINK" | tr ' ' '\n' | cut -c1-140 | nl | sed -n '1,140p'
-          grep -n -i -E "ignoring file|ld: warning|libbackend" build-ios.log | grep -v "export \|OTHER_LD" | cut -c1-300 | head -20
+        run: flutter build ios --release --no-codesign
 
+      # The backend's own messages must be inside the app binary; if they're
+      # missing, the linker dropped Emiliano's backend and sync can't work.
       - name: Check the backend is inside the app
         run: |
-          ls -la build/ios/iphoneos/Runner.app/ | head -30
-          echo "--- link settings"
-          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -showBuildSettings 2>/dev/null | grep -E "OTHER_LDFLAGS|STRIP_STYLE|DEAD_CODE|ENABLE_DEBUG_DYLIB" || true
-          echo "--- symbols"
-          nm -a build/ios/iphoneos/Runner.app/Runner | grep -i clientapi || echo "clientAPI not in Runner"
-          for f in build/ios/iphoneos/Runner.app/*.dylib; do [ -f "$f" ] && { echo "$f"; nm -gU "$f" | grep -i clientapi; }; done || true
-          nm -gU build/ios/iphoneos/Runner.app/Runner | grep clientAPI
+          ls -la build/ios/iphoneos/Runner.app/Runner
+          grep -c "Only one action allowed per song" build/ios/iphoneos/Runner.app/Runner
 
       - name: Package as .ipa
         run: |
