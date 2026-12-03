@@ -202,13 +202,13 @@ const Server = struct {
             return;
         };
         if (c.found_existing) {
-            const pair = c.value_ptr.*;
+            const result = self.pairs.fetchRemove(key) orelse return;
+            const pair = result.value;
             pair.clients[1] = &client.*.?;
             self.lock.unlock(io);
             pair.run(self, client, @as(u1, 1));
             pair.done.waitUncancelable(io);
             client.* = null;
-            _ = self.updateClientsRemove(key);
         } else {
             var pair: Pair = .{};
             pair.clients[0] = &client.*.?;
