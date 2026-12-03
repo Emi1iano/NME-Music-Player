@@ -35,7 +35,8 @@ jobs:
           flutter build ios --release --no-codesign -v > build-ios.log 2>&1 || { tail -80 build-ios.log; exit 1; }
           echo "--- link step"
           LINK=$(grep -E "clang .*-o .*/Runner.app/Runner( |$)" build-ios.log | grep -v -- "-c " | tail -1)
-          echo "$LINK" | tr ' ' '\n' | grep -n -E "dead_strip|export|force_load|libbackend|strip|Xlinker|^-o$" | head -60
+          echo "$LINK" | tr ' ' '
+' | cut -c1-140 | nl | sed -n '1,140p'
           grep -n -i -E "ignoring file|ld: warning|libbackend" build-ios.log | grep -v "export \|OTHER_LD" | cut -c1-300 | head -20
 
       - name: Check the backend is inside the app
