@@ -83,8 +83,8 @@ const Client = struct {
         }
     };
 };
-const FileManager = struct {
-    const MusicTable = struct {
+pub const FileManager = struct {
+    pub const MusicTable = struct {
         set: SetType,
         arena: std.heap.ArenaAllocator,
         io: Io,
@@ -102,7 +102,7 @@ const FileManager = struct {
             // 0b1 represents its in removed folder
             flags: u8,
         };
-        fn init(io: Io) @This() {
+        pub fn init(io: Io) @This() {
             return .{
                 .set = undefined,
                 .arena = .init(std.heap.page_allocator),
@@ -110,11 +110,11 @@ const FileManager = struct {
                 .file = getFile(io),
             };
         }
-        fn deinit(self: *@This()) void {
+        pub fn deinit(self: *@This()) void {
             self.set.deinit();
             self.arena.deinit();
         }
-        fn start(self: *@This()) !void {
+        pub fn start(self: *@This()) !void {
             self.set = .init(self.arena.allocator());
 
             var buf: [1024 * 64]u8 = undefined;
@@ -608,6 +608,7 @@ const FileManager = struct {
             if (r1.found_existing) {
                 //FIXME
                 std.debug.print("Only one action allowed per song right now\n", .{});
+                std.process.exit(1);
                 return;
             } else {
                 r1.value_ptr.* = .Rename;
@@ -829,7 +830,7 @@ const FileManager = struct {
 const Syncing = struct {
     o_data: o_Data = .{},
     o_changes: o_Changes = .{},
-    songs: FileManager.MusicTable, 
+    songs: FileManager.MusicTable,
     done_sending: Io.Event = .unset,
     start_sending: std.Io.Event = .unset,
     gpa: std.heap.ArenaAllocator,
@@ -1112,7 +1113,7 @@ const Syncing = struct {
             //     const e = self.o_hashes.data.get(i).?;
             //     std.debug.print("hashes: {x}\n", .{ e });
             // }
-            
+
             self.o_data.initialized.set(io);
         }
 
@@ -1165,7 +1166,7 @@ const Syncing = struct {
                         remaining -= n;
                     }
                     b.final(&hash);
-                    try list.append(alloc, .{.hash = hash, .basename = try alloc.dupe(u8, basename)});
+                    try list.append(alloc, .{ .hash = hash, .basename = try alloc.dupe(u8, basename) });
                     total += @intCast(f_len);
                     try writer.end();
                 }
@@ -1178,12 +1179,12 @@ const Syncing = struct {
             }
             try self.done_sending.wait(io);
             for (list.items) |i| {
-                @memcpy(path_buf[music_dir_path+1..music_dir_path+1+i.basename.len], i.basename);
-                try self.songs.addEntry(i.hash, path_buf[0..music_dir_path+i.basename.len+1]);
+                @memcpy(path_buf[music_dir_path + 1 .. music_dir_path + 1 + i.basename.len], i.basename);
+                try self.songs.addEntry(i.hash, path_buf[0 .. music_dir_path + i.basename.len + 1]);
             }
             std.debug.print("Time took: {d:.1} seconds\n", .{@as(f64, @floatFromInt(s.untilNow(io, .awake).toMilliseconds())) / 1000});
         }
-        
+
         // IMPORT STATS FROM OTHER CLIENT
         {
             const idx = for (self.songs.header, 0..) |x, i| {

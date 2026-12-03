@@ -36,9 +36,13 @@ const Server = struct {
             const io = server.io;
             server.updateCount(1);
             self.runInner(server, client, me) catch |err| {
-                if (err == error.ReadFailed) return; // client does ctrl-c equivalent
                 std.debug.print("Size: {d} | Client {d} ended: {t}\n", .{ server.count, @as(u8, @intCast(me)) + 1, err });
             };
+            if (!self.paired.isSet()) {
+                client.*.?.stream.close(io);
+                self.done.set(io);
+                return;
+            }
             self.clients[1 - me].stream.shutdown(io, .send) catch {};
             if (self.finished.fetchAdd(1, .acq_rel) == 1) {
                 self.clients[0].stream.close(io);
