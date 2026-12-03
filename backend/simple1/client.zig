@@ -847,6 +847,7 @@ const Syncing = struct {
             const id = FileManager.ClientId.getId(io);
             self.id = id;
             try w.writeInt(u32, id, .little);
+            // try w.writeByte('a');
             try w.flush();
         }
 
@@ -1165,7 +1166,7 @@ const Syncing = struct {
                     }
                     b.final(&hash);
                     try list.append(alloc, .{.hash = hash, .basename = try alloc.dupe(u8, basename)});
-                    total += f_len;
+                    total += @intCast(f_len);
                     try writer.end();
                 }
 
