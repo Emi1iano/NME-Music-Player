@@ -1,0 +1,49 @@
+# Builds the phone app (frontend/phone) for iPhone on GitHub's Macs, so it can
+# be built without owning a Mac. The result is an UNSIGNED .ipa (download it
+# from the run's "Artifacts"); install it with Sideloadly or AltStore, which
+# sign it with your own Apple ID. Only runs for the feat/ios branch.
+name: iPhone build
+
+on:
+  push:
+    branches: [feat/ios]
+    paths:
+      - 'frontend/phone/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: frontend/phone
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.4
+          cache: true
+
+      - run: flutter --version
+      - run: flutter pub get
+
+      - name: Build for iPhone (no signing)
+        run: flutter build ios --release --no-codesign
+
+      - name: Check the backend is inside the app
+        run: nm -gU build/ios/iphoneos/Runner.app/Runner | grep clientAPI
+
+      - name: Package as .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry NME-Music-unsigned.ipa Payload
+          ls -la NME-Music-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NME-Music-iPhone
+          path: frontend/phone/NME-Music-unsigned.ipa
